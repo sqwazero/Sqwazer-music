@@ -5,6 +5,8 @@ import android.os.Bundle
 import android.Manifest
 import android.content.pm.PackageManager
 import android.provider.MediaStore
+import android.widget.ImageView
+import android.graphics.BitmapFactory
 import android.widget.*
 import android.view.Gravity
 import android.graphics.Color
@@ -21,8 +23,10 @@ class MainActivity : Activity() {
     private lateinit var list: LinearLayout
     private lateinit var songTitle: TextView
     private lateinit var songArtist: TextView
+    private lateinit var cover: ImageView
     private val songs = mutableListOf<MediaItem>()
     private val songNames = mutableListOf<String>()
+    private val songCovers = mutableListOf<android.net.Uri?>()
 private val songArtists = mutableListOf<String>()
     private var currentSong = 0
 
@@ -64,15 +68,12 @@ private val songArtists = mutableListOf<String>()
         }
         root.addView(subtitle)
 
-        val cover = TextView(this).apply {
-            text = "♫"
-            textSize = 75f
-            setTextColor(white)
-            gravity = Gravity.CENTER
-            background = rounded(
-                Color.rgb(65, 75, 145), 30
-            )
-        }
+        val cover = ImageView(this).apply {
+    scaleType = ImageView.ScaleType.FIT_CENTER
+    setBackgroundColor(Color.rgb(25, 28, 50))
+    background = rounded(Color.rgb(25, 28, 50), 30)
+    setPadding(8, 8, 8, 8)
+}
 
         val coverParams = LinearLayout.LayoutParams(
             -1, 190
@@ -247,6 +248,7 @@ private fun makeButton(textValue: String): TextView {
         songs.clear()
         songNames.clear()
     songArtists.clear()
+    songCovers.clear()
 
         val uri = if (android.os.Build.VERSION.SDK_INT >= 29) {
     MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
@@ -254,10 +256,11 @@ private fun makeButton(textValue: String): TextView {
     MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
 }
         val projection = arrayOf(
-            MediaStore.Audio.Media._ID,
-            MediaStore.Audio.Media.TITLE,
-            MediaStore.Audio.Media.ARTIST
-        )
+    MediaStore.Audio.Media._ID,
+    MediaStore.Audio.Media.TITLE,
+    MediaStore.Audio.Media.ARTIST,
+    MediaStore.Audio.Media.ALBUM_ID
+)
 
         val cursor = contentResolver.query(
             uri, projection,
@@ -278,6 +281,14 @@ private fun makeButton(textValue: String): TextView {
                 songs.add(MediaItem.fromUri(songUri))
                 songNames.add(name)
 songArtists.add(artist)
+val albumId = it.getLong(3)
+
+val albumCover = android.content.ContentUris.withAppendedId(
+    android.net.Uri.parse("content://media/external/audio/albumart"),
+    albumId
+)
+
+songCovers.add(albumCover)
 
                 val button = TextView(this).apply {
     text = "$name\n$artist"
@@ -317,6 +328,15 @@ songArtists.add(artist)
 
         songTitle.text = songNames[index]
 songArtist.text = songArtists[index]
+        cover.setImageDrawable(null)
+
+try {
+    songCovers.getOrNull(index)?.let {
+        cover.setImageURI(it)
+    }
+} catch (e: Exception) {
+    cover.setImageDrawable(null)
+}
     }
     override fun onDestroy() {
         player?.release()
