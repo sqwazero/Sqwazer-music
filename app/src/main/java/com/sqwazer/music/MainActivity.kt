@@ -191,25 +191,27 @@ private val songArtists = mutableListOf<String>()
         }
 
     
+
 private fun makeButton(textValue: String): TextView {
     return TextView(this).apply {
         text = textValue
-        textSize = 19f
+        textSize = 15f
         setTextColor(Color.WHITE)
         gravity = Gravity.CENTER
         typeface = Typeface.DEFAULT_BOLD
         background = rounded(
             Color.rgb(115, 75, 220), 22
         )
-        setPadding(20, 12, 20, 12)
+        setPadding(8, 4, 8, 4)
 
         val p = LinearLayout.LayoutParams(
-            -2, 55
+            0, 48, 1f
         )
-        p.setMargins(6, 14, 6, 14)
+        p.setMargins(4, 8, 4, 8)
         layoutParams = p
     }
 }
+
 
 
     private fun checkPermission() {
