@@ -8,6 +8,8 @@ import android.provider.MediaStore
 import android.widget.*
 import android.view.Gravity
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.media3.exoplayer.ExoPlayer
@@ -17,74 +19,195 @@ class MainActivity : Activity() {
 
     private var player: ExoPlayer? = null
     private lateinit var list: LinearLayout
+    private lateinit var songTitle: TextView
+    private lateinit var songArtist: TextView
     private val songs = mutableListOf<MediaItem>()
+    private var currentSong = 0
+
+    private val bg = Color.rgb(12, 16, 34)
+    private val purple = Color.rgb(139, 92, 246)
+    private val white = Color.WHITE
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        window.statusBarColor = Color.rgb(12, 15, 30)
-        window.navigationBarColor = Color.rgb(12, 15, 30)
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
 
         player = ExoPlayer.Builder(this).build()
 
-        val layout = LinearLayout(this)
-        layout.orientation = LinearLayout.VERTICAL
-        layout.setPadding(24, 35, 24, 24)
-        layout.setBackgroundColor(Color.rgb(12, 15, 30))
-
-        val title = TextView(this)
-        title.text = "SQWAZER MUSIC"
-        title.textSize = 28f
-        title.setTextColor(Color.WHITE)
-        title.gravity = Gravity.CENTER
-        layout.addView(title)
-
-        val subtitle = TextView(this)
-        subtitle.text = "Твоя музыка. Твой мир."
-        subtitle.setTextColor(Color.LTGRAY)
-        subtitle.gravity = Gravity.CENTER
-        layout.addView(subtitle)
-
-        val scan = Button(this)
-        scan.text = "СКАНИРОВАТЬ МУЗЫКУ"
-        layout.addView(scan)
-
-        list = LinearLayout(this)
-        list.orientation = LinearLayout.VERTICAL
-
-        val scroll = ScrollView(this)
-        scroll.addView(list)
-        layout.addView(
-            scroll,
-            LinearLayout.LayoutParams(
-                -1, 0, 1f
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(22, 30, 22, 18)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(bg, Color.rgb(35, 25, 75), bg)
             )
+        }
+
+        val header = TextView(this).apply {
+            text = "SQWAZER MUSIC"
+            textSize = 25f
+            setTextColor(white)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+        }
+        root.addView(header)
+
+        val subtitle = TextView(this).apply {
+            text = "YOUR MUSIC. YOUR WORLD."
+            textSize = 11f
+            setTextColor(Color.LTGRAY)
+            gravity = Gravity.CENTER
+        }
+        root.addView(subtitle)
+
+        val cover = TextView(this).apply {
+            text = "♫"
+            textSize = 75f
+            setTextColor(white)
+            gravity = Gravity.CENTER
+            background = rounded(
+                Color.rgb(65, 75, 145), 30
+            )
+        }
+
+        val coverParams = LinearLayout.LayoutParams(
+            -1, 190
         )
+        coverParams.setMargins(0, 25, 0, 20)
+        root.addView(cover, coverParams)
 
-        val controls = Button(this)
-        controls.text = "▶ / ПАУЗА"
-        layout.addView(controls)
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(18, 18, 18, 18)
+            background = rounded(
+                Color.rgb(40, 43, 76), 24
+            )
+        }
 
-        controls.setOnClickListener {
-            player?.let {
-                if (it.isPlaying) it.pause()
-                else it.play()
+        songTitle = TextView(this).apply {
+            text = "Выбери песню"
+            textSize = 22f
+            setTextColor(white)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+        }
+        card.addView(songTitle)
+
+        songArtist = TextView(this).apply {
+            text = "SQWAZER MUSIC"
+            textSize = 13f
+            setTextColor(Color.LTGRAY)
+            gravity = Gravity.CENTER
+        }
+        card.addView(songArtist)
+
+        val controls = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            orientation = LinearLayout.HORIZONTAL
+        }
+
+        val previous = makeButton("⏮")
+        val play = makeButton("▶")
+        val next = makeButton("⏭")
+
+        controls.addView(previous)
+        controls.addView(play)
+        controls.addView(next)
+
+        card.addView(controls)
+
+        previous.setOnClickListener {
+            if (songs.isNotEmpty()) {
+                currentSong =
+                    (currentSong - 1 + songs.size) % songs.size
+                playSong(currentSong)
             }
         }
+
+        next.setOnClickListener {
+            if (songs.isNotEmpty()) {
+                currentSong = (currentSong + 1) % songs.size
+                playSong(currentSong)
+            }
+        }
+
+        play.setOnClickListener {
+            player?.let {
+                if (it.isPlaying) {
+                    it.pause()
+                    play.text = "▶"
+                } else {
+                    if (songs.isNotEmpty()) {
+                        it.play()
+                        play.text = "Ⅱ"
+                    }
+                }
+            }
+        }
+
+        val scan = makeButton("СКАНИРОВАТЬ МУЗЫКУ")
+        scan.textSize = 14f
+        card.addView(scan)
 
         scan.setOnClickListener {
             checkPermission()
         }
 
-        setContentView(layout)
+        root.addView(card)
+
+        val libraryTitle = TextView(this).apply {
+            text = "МОЯ МУЗЫКА"
+            textSize = 17f
+            setTextColor(white)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(4, 20, 0, 12)
+        }
+        root.addView(libraryTitle)
+
+        list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        val scroll = ScrollView(this)
+        scroll.addView(list)
+        root.addView(
+            scroll,
+            LinearLayout.LayoutParams(-1, 0, 1f)
+        )
+
+        setContentView(root)
         checkPermission()
     }
 
+    private fun rounded(color: Int, radius: Int) =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = radius.toFloat()
+            setStroke(1, Color.rgb(90, 100, 160))
+        }
+
+    private fun makeButton(textValue: String): Button {
+        return Button(this).apply {
+            text = textValue
+            textSize = 20f
+            setTextColor(white)
+            background = rounded(purple, 22)
+            val p = LinearLayout.LayoutParams(
+                -2, 55
+            )
+            p.setMargins(6, 14, 6, 14)
+            layoutParams = p
+        }
+    }
+
     private fun checkPermission() {
-        val permission = if (android.os.Build.VERSION.SDK_INT >= 33)
-            Manifest.permission.READ_MEDIA_AUDIO
-        else
-            Manifest.permission.READ_EXTERNAL_STORAGE
+        val permission =
+            if (android.os.Build.VERSION.SDK_INT >= 33)
+                Manifest.permission.READ_MEDIA_AUDIO
+            else
+                Manifest.permission.READ_EXTERNAL_STORAGE
 
         if (ContextCompat.checkSelfPermission(
                 this, permission
@@ -121,24 +244,48 @@ class MainActivity : Activity() {
                 val name = it.getString(1) ?: "Без названия"
                 val artist = it.getString(2) ?: "Неизвестный артист"
 
-                val songUri = android.content.ContentUris.withAppendedId(
-                    uri, id
-                )
+                val songUri =
+                    android.content.ContentUris.withAppendedId(uri, id)
 
-                val item = MediaItem.fromUri(songUri)
-                songs.add(item)
+                songs.add(MediaItem.fromUri(songUri))
 
-                val button = Button(this)
-                button.text = "$name\n$artist"
-                list.addView(button)
+                val button = Button(this).apply {
+                    text = "$name\n$artist"
+                    textSize = 14f
+                    setTextColor(white)
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = rounded(
+                        Color.rgb(38, 42, 72), 18
+                    )
+                }
 
+                val params = LinearLayout.LayoutParams(-1, 65)
+                params.setMargins(0, 4, 0, 4)
+                list.addView(button, params)
+
+                val index = songs.size - 1
                 button.setOnClickListener {
-                    player?.setMediaItem(item)
-                    player?.prepare()
-                    player?.play()
+                    currentSong = index
+                    playSong(index)
                 }
             }
         }
+
+        if (songs.isEmpty()) {
+            songTitle.text = "Музыка не найдена"
+        }
+    }
+
+    private fun playSong(index: Int) {
+        if (index !in songs.indices) return
+
+        currentSong = index
+        player?.setMediaItem(songs[index])
+        player?.prepare()
+        player?.play()
+
+        songTitle.text = "Трек ${index + 1}"
+        songArtist.text = "SQWAZER MUSIC"
     }
 
     override fun onDestroy() {
