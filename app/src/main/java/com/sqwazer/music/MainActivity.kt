@@ -1,228 +1,138 @@
-private fun loadMusic() {
-        try {
-            list.removeAllViews()
-            songs.clear()
-            songNames.clear()
-            songArtists.clear()
-            songCovers.clear()
+package com.sqwazer.music
 
-            val uri = if (Build.VERSION.SDK_INT >= 29) MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
-            else MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.ContentUris
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.GradientDrawable
+import android.media.MediaMetadataRetriever
+import android.media.audiofx.Equalizer
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import android.util.Size
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 
-            val projection = arrayOf(
-                MediaStore.Audio.Media._ID,
-                MediaStore.Audio.Media.TITLE,
-                MediaStore.Audio.Media.ARTIST,
-                MediaStore.Audio.Media.DURATION
-            )
-            val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= 30000"
-            val cursor = contentResolver.query(uri, projection, selection, null, "${MediaStore.Audio.Media.TITLE} ASC")
+class MainActivity : Activity() {
 
-            cursor?.use {
-                val idCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-                val titleCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-                val artistCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+    private var player: ExoPlayer? = null
+    private var equalizer: Equalizer? = null
+    private lateinit var prefs: SharedPreferences
 
-                while (it.moveToNext()) {
-                    val id = it.getLong(idCol)
-                    val name = it.getString(titleCol) ?: "Без названия"
-                    val rawArtist = it.getString(artistCol)
-                    val artist = if (rawArtist.isNullOrBlank() || rawArtist == "<unknown>") "Неизвестный артист" else rawArtist
-                    val songUri = ContentUris.withAppendedId(uri, id)
+    private lateinit var listScreen: LinearLayout
+    private lateinit var playerScreen: LinearLayout
+    private lateinit var list: LinearLayout
+    private lateinit var filterAllBtn: TextView
+    private lateinit var filterFavBtn: TextView
 
-                    songs.add(MediaItem.fromUri(songUri))
-                    songNames.add(name)
-                    songArtists.add(artist)
-                    songCovers.add(songUri)
+    private lateinit var songTitle: TextView
+    private lateinit var songArtist: TextView
+    private lateinit var cover: ImageView
+    private lateinit var playButton: TextView
+    private lateinit var shuffleButton: TextView
+    private lateinit var repeatButton: TextView
+    private lateinit var favButton: TextView
+    private lateinit var seekBar: SeekBar
+    private lateinit var currentTimeText: TextView
+    private lateinit var totalTimeText: TextView
 
-                    val row = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        setPadding(14, 12, 16, 12)
-                        background = rounded(Color.rgb(38, 42, 72), 18)
-                    }
+    private lateinit var miniPlayer: LinearLayout
+    private lateinit var miniCover: ImageView
+    private lateinit var miniTitle: TextView
+    private lateinit var miniArtist: TextView
+    private lateinit var miniPlayButton: TextView
 
-                    val thumb = ImageView(this).apply {
-                        scaleType = ImageView.ScaleType.CENTER_CROP
-                        setImageDrawable(defaultNote)
-                    }
-                    row.addView(thumb, LinearLayout.LayoutParams(68, 68).apply { setMargins(0, 0, 14, 0) })
+    private lateinit var defaultNote: BitmapDrawable
+    private lateinit var defaultNoteBitmap: Bitmap
+    private var currentBitmap: Bitmap? = null
 
-                    val textView = TextView(this).apply {
-                        text = "$name\n$artist"
-                        textSize = 14f
-                        setTextColor(Color.WHITE)
-                        maxLines = 2
-                    }
-                    row.addView(textView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+    private var isSeeking = false
+    private val handler = Handler(Looper.getMainLooper())
 
-                    list.addView(row, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                        setMargins(0, 5, 0, 5)
-                    })
+    private val allSongs = mutableListOf<SongData>()
+    private val activeSongs = mutableListOf<SongData>()
+    private val favoriteUris = mutableSetOf<String>()
+    private var showOnlyFavorites = false
+    private var currentSong = 0
 
-                    Thread {
-                        try {
-                            val bmp = loadSongBitmap(songUri, 120)
-                            if (bmp != null) runOnUiThread { thumb.setImageBitmap(bmp) }
-                        } catch (_: Exception) {}
-                    }.start()
+    private var isShuffle = false
+    private var repeatMode = 0
 
-                    val index = songs.size - 1
-                    row.setOnClickListener {
-                        currentSong = index
-                        playSong(index, openPlayer = true)
+    private val bg = Color.rgb(10, 12, 28)
+    private val white = Color.WHITE
+    private val purpleActive = Color.rgb(139, 92, 246)
+    private val cardGlass = Color.argb(190, 28, 32, 62)
+    private val btnInactive = Color.rgb(45, 48, 82)
+
+    private var mediaSession: MediaSession? = null
+    private val CHANNEL_ID = "sqwazer_music_channel"
+    private val NOTIF_ID = 101
+
+    data class SongData(val uri: Uri, val title: String, val artist: String)
+
+    private val actionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                "SQWAZER_PREV" -> playPrevious()
+                "SQWAZER_PLAY_PAUSE" -> togglePlayPause()
+                "SQWAZER_NEXT" -> playNext()
+            }
+        }
+    }
+
+    private val updateProgressTask = object : Runnable {
+        override fun run() {
+            player?.let { p ->
+                if (p.isPlaying && !isSeeking) {
+                    val duration = p.duration.coerceAtLeast(0L)
+                    val position = p.currentPosition.coerceAtLeast(0L)
+                    if (duration > 0) {
+                        seekBar.max = duration.toInt()
+                        seekBar.progress = position.toInt()
+                        currentTimeText.text = formatTime(position)
+                        totalTimeText.text = formatTime(duration)
                     }
                 }
             }
-        } catch (_: Exception) {}
-    }
-
-    private fun loadSongBitmap(songUri: Uri, reqSize: Int): Bitmap? {
-        return try {
-            if (Build.VERSION.SDK_INT >= 29) {
-                contentResolver.loadThumbnail(songUri, Size(reqSize, reqSize), null)
-            } else {
-                val retriever = MediaMetadataRetriever()
-                retriever.setDataSource(this, songUri)
-                val art = retriever.embeddedPicture
-                retriever.release()
-                if (art != null) BitmapFactory.decodeByteArray(art, 0, art.size) else null
-            }
-        } catch (_: Exception) {
-            null
+            handler.postDelayed(this, 500)
         }
     }
-
-    private fun playSong(index: Int, openPlayer: Boolean) {
-        if (index !in songs.indices) return
-        try {
-            currentSong = index
-            player?.setMediaItem(songs[index])
-            player?.prepare()
-            player?.play()
-
-            val title = songNames[index]
-            val artist = songArtists[index]
-
-            songTitle.text = title
-            songArtist.text = artist
-            miniTitle.text = title
-            miniArtist.text = artist
-            miniPlayer.visibility = View.VISIBLE
-
-            seekBar.progress = 0
-            currentTimeText.text = "0:00"
-
-            val bmp = songCovers.getOrNull(index)?.let { loadSongBitmap(it, 560) }
-            currentBitmap = bmp ?: defaultNoteBitmap
-
-            if (bmp != null) {
-                cover.setImageBitmap(bmp)
-                miniCover.setImageBitmap(bmp)
-            } else {
-                cover.setImageDrawable(defaultNote)
-                miniCover.setImageDrawable(defaultNote)
-            }
-
-            if (openPlayer) openFullPlayer()
-            updateNotification()
-        } catch (_: Exception) {}
-    }
-
-    private fun setupMediaAndNotifications() {
-        if (Build.VERSION.SDK_INT >= 26) {
-            val channel = NotificationChannel(CHANNEL_ID, "Воспроизведение музыки", NotificationManager.IMPORTANCE_LOW)
-            getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
-        }
-
-        mediaSession = MediaSession(this, "SqwazerMusicSession").apply {
-            setCallback(object : MediaSession.Callback() {
-                override fun onPlay() { togglePlayPause() }
-                override fun onPause() { togglePlayPause() }
-                override fun onSkipToNext() { playNext() }
-                override fun onSkipToPrevious() { playPrevious() }
-            })
-            isActive = true
-        }
-
-        val filter = IntentFilter().apply {
-            addAction("SQWAZER_PREV")
-            addAction("SQWAZER_PLAY_PAUSE")
-            addAction("SQWAZER_NEXT")
-        }
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(actionReceiver, filter, RECEIVER_NOT_EXPORTED)
-        } else {
-            registerReceiver(actionReceiver, filter)
-        }
-    }
-
-    private fun updateNotification() {
-        if (songs.isEmpty()) return
-        try {
-            val isPlaying = player?.isPlaying == true
-            val state = if (isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
-            mediaSession?.setPlaybackState(
-                PlaybackState.Builder()
-                    .setActions(PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS)
-                    .setState(state, player?.currentPosition ?: 0L, 1f)
-                    .build()
-            )
-
-            val openIntent = PendingIntent.getActivity(
-                this, 0, Intent(this, MainActivity::class.java),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            val prevIntent = PendingIntent.getBroadcast(
-                this, 1, Intent("SQWAZER_PREV").setPackage(packageName),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            val playIntent = PendingIntent.getBroadcast(
-                this, 2, Intent("SQWAZER_PLAY_PAUSE").setPackage(packageName),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            val nextIntent = PendingIntent.getBroadcast(
-                this, 3, Intent("SQWAZER_NEXT").setPackage(packageName),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-
-            val playIcon = if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
-
-            val builder = if (Build.VERSION.SDK_INT >= 26) {
-                Notification.Builder(this, CHANNEL_ID)
-            } else {
-                @Suppress("DEPRECATION")
-                Notification.Builder(this)
-            }
-
-            val notification = builder
-                .setSmallIcon(android.R.drawable.ic_media_play)
-                .setContentTitle(songNames.getOrNull(currentSong) ?: "SQWAZER MUSIC")
-                .setContentText(songArtists.getOrNull(currentSong) ?: "")
-                .setLargeIcon(currentBitmap ?: defaultNoteBitmap)
-                .setContentIntent(openIntent)
-                .setOngoing(isPlaying)
-                .addAction(Notification.Action.Builder(android.R.drawable.ic_media_previous, "Назад", prevIntent).build())
-                .addAction(Notification.Action.Builder(playIcon, "Пауза", playIntent).build())
-                .addAction(Notification.Action.Builder(android.R.drawable.ic_media_next, "Вперёд", nextIntent).build())
-                .setStyle(Notification.MediaStyle().setMediaSession(mediaSession?.sessionToken).setShowActionsInCompactView(0, 1, 2))
-                .build()
-
-            getSystemService(NotificationManager::class.java)?.notify(NOTIF_ID, notification)
-        } catch (_: Exception) {}
-    }
-
-    override fun onDestroy() {
-        handler.removeCallbacks(updateProgressTask)
-        try { unregisterReceiver(actionReceiver) } catch (_: Exception) {}
-        getSystemService(NotificationManager::class.java)?.cancel(NOTIF_ID)
-        mediaSession?.release()
-        player?.release()
-        player = null
-        super.onDestroy()
-    }
-}
-    override fun onCreate(savedInstanceState: Bundle?) {
+override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = bg
         window.navigationBarColor = bg
@@ -268,7 +178,6 @@ private fun loadMusic() {
             )
         }
 
-        // === ЭКРАН 1: СПИСОК МУЗЫКИ ===
         listScreen = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(22, 28, 22, 16)
@@ -306,7 +215,6 @@ private fun loadMusic() {
         topBar.addView(scanBtn)
         listScreen.addView(topBar)
 
-        // Вкладки: ВСЕ ПЕСНИ / ИЗБРАННОЕ
         val filterRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, 0, 0, 12)
@@ -348,7 +256,6 @@ private fun loadMusic() {
         scroll.addView(list)
         listScreen.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        // Мини-плеер снизу
         miniPlayer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -396,8 +303,6 @@ private fun loadMusic() {
         listScreen.addView(miniPlayer, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             setMargins(0, 10, 0, 0)
         })
-
-        // === ЭКРАН 2: СТИЛЬНЫЙ ПОЛНОЭКРАННЫЙ ПЛЕЕР ===
         playerScreen = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(24, 24, 24, 24)
@@ -405,7 +310,6 @@ private fun loadMusic() {
             gravity = Gravity.CENTER_HORIZONTAL
         }
 
-        // Верхняя панель: Свернуть | Сейчас играет | Эквалайзер
         val playerTopBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -441,7 +345,6 @@ private fun loadMusic() {
         playerTopBar.addView(eqBtn)
         playerScreen.addView(playerTopBar, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT))
 
-        // Центральный блок с обложкой (занимает свободное место по вертикали)
         val coverWrapper = FrameLayout(this).apply {
             val coverCard = FrameLayout(this).apply {
                 background = GradientDrawable().apply {
@@ -460,7 +363,6 @@ private fun loadMusic() {
         }
         playerScreen.addView(coverWrapper, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        // Нижняя «стеклянная» карточка управления
         val glassCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(22, 22, 22, 24)
@@ -471,7 +373,6 @@ private fun loadMusic() {
             }
         }
 
-        // Строка с названием трека и кнопкой Избранное
         val infoRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -507,7 +408,6 @@ private fun loadMusic() {
         infoRow.addView(favButton)
         glassCard.addView(infoRow)
 
-        // Шкала перемотки
         val progressRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -538,7 +438,6 @@ private fun loadMusic() {
             }
         })
 
-        // Кнопки управления с белыми символами и круглой кнопкой Play
         val controls = LinearLayout(this).apply {
             gravity = Gravity.CENTER
             orientation = LinearLayout.HORIZONTAL
@@ -590,7 +489,7 @@ private fun loadMusic() {
         handler.post(updateProgressTask)
         checkPermissionsAndLoad()
     }
-    private fun updateFilterTabs() {
+private fun updateFilterTabs() {
         filterAllBtn.background = rounded(if (!showOnlyFavorites) purpleActive else btnInactive, 16)
         filterFavBtn.background = rounded(if (showOnlyFavorites) purpleActive else btnInactive, 16)
     }
@@ -766,31 +665,22 @@ private fun loadMusic() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (playerScreen.visibility == View.VISIBLE) {
-            closeFullPlayer()
-        } else {
-            super.onBackPressed()
-        }
+        if (playerScreen.visibility == View.VISIBLE) closeFullPlayer() else super.onBackPressed()
     }
 
     private fun togglePlayPause() {
         player?.let {
-            if (it.isPlaying) {
-                it.pause()
-            } else if (activeSongs.isNotEmpty()) {
-                if (it.playbackState == Player.STATE_IDLE) {
-                    playSong(currentSong, openPlayer = false)
-                } else {
-                    it.play()
-                }
+            if (it.isPlaying) it.pause()
+            else if (activeSongs.isNotEmpty()) {
+                if (it.playbackState == Player.STATE_IDLE) playSong(currentSong, openPlayer = false)
+                else it.play()
             }
         }
     }
 
     private fun playPrevious() {
         if (activeSongs.isEmpty()) return
-        currentSong = if (isShuffle) activeSongs.indices.random()
-        else (currentSong - 1 + activeSongs.size) % activeSongs.size
+        currentSong = if (isShuffle) activeSongs.indices.random() else (currentSong - 1 + activeSongs.size) % activeSongs.size
         playSong(currentSong, openPlayer = false)
     }
 
@@ -801,11 +691,9 @@ private fun loadMusic() {
             player?.seekTo(0)
             return
         }
-        currentSong = if (isShuffle) activeSongs.indices.random()
-        else (currentSong + 1) % activeSongs.size
+        currentSong = if (isShuffle) activeSongs.indices.random() else (currentSong + 1) % activeSongs.size
         playSong(currentSong, openPlayer = false)
     }
-
     private fun formatTime(ms: Long): String {
         val totalSeconds = ms / 1000
         val minutes = totalSeconds / 60
@@ -862,11 +750,8 @@ private fun loadMusic() {
             needed.add(Manifest.permission.POST_NOTIFICATIONS)
         }
 
-        if (needed.isEmpty()) {
-            loadMusic()
-        } else {
-            ActivityCompat.requestPermissions(this, needed.toTypedArray(), 100)
-        }
+        if (needed.isEmpty()) loadMusic()
+        else ActivityCompat.requestPermissions(this, needed.toTypedArray(), 100)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -881,7 +766,6 @@ private fun loadMusic() {
     private fun loadMusic() {
         try {
             allSongs.clear()
-
             val uri = if (Build.VERSION.SDK_INT >= 29) MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
             else MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
 
@@ -904,23 +788,18 @@ private fun loadMusic() {
                     val name = it.getString(titleCol) ?: "Без названия"
                     val rawArtist = it.getString(artistCol)
                     val artist = if (rawArtist.isNullOrBlank() || rawArtist == "<unknown>") "Неизвестный артист" else rawArtist
-                    val songUri = ContentUris.withAppendedId(uri, id)
-
-                    allSongs.add(SongData(songUri, name, artist))
+                    allSongs.add(SongData(ContentUris.withAppendedId(uri, id), name, artist))
                 }
             }
             renderSongList()
         } catch (_: Exception) {}
     }
+
     private fun renderSongList() {
         list.removeAllViews()
         activeSongs.clear()
 
-        val filtered = if (showOnlyFavorites) {
-            allSongs.filter { favoriteUris.contains(it.uri.toString()) }
-        } else {
-            allSongs
-        }
+        val filtered = if (showOnlyFavorites) allSongs.filter { favoriteUris.contains(it.uri.toString()) } else allSongs
         activeSongs.addAll(filtered)
 
         if (activeSongs.isEmpty()) {
@@ -1130,3 +1009,5 @@ private fun loadMusic() {
         super.onDestroy()
     }
 }
+
+
