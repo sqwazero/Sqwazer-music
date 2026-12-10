@@ -25,6 +25,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.media.audiofx.Equalizer
 import android.media.session.MediaSession
@@ -64,6 +65,7 @@ class MainActivity : Activity() {
     private var player: ExoPlayer? = null
     private var equalizer: Equalizer? = null
     private lateinit var prefs: SharedPreferences
+    private lateinit var audioManager: AudioManager
 
     private lateinit var listScreen: LinearLayout
     private lateinit var playerScreen: LinearLayout
@@ -83,6 +85,7 @@ class MainActivity : Activity() {
     private lateinit var repeatButton: TextView
     private lateinit var favButton: TextView
     private lateinit var seekBar: SeekBar
+    private lateinit var volumeBar: SeekBar
     private lateinit var currentTimeText: TextView
     private lateinit var totalTimeText: TextView
 
@@ -106,7 +109,7 @@ class MainActivity : Activity() {
     private val savedFavorites = mutableListOf<SongData>()
     private val activeSongs = mutableListOf<SongData>()
 
-    private var currentTab = 0 // 0 - Все треки, 1 - Избранное, 2 - Онлайн
+    private var currentTab = 0
     private var searchQuery = ""
     private var currentSong = 0
     private var playingUriStr: String? = null
@@ -115,12 +118,13 @@ class MainActivity : Activity() {
     private var isShuffle = false
     private var repeatMode = 0
 
-    private val bg = Color.rgb(9, 11, 24)
+    private val bgDeep = Color.rgb(7, 5, 16)
+    private val bgMid = Color.rgb(22, 11, 46)
     private val white = Color.WHITE
-    private val purpleActive = Color.rgb(139, 92, 246)
-    private val purpleGlow = Color.rgb(167, 139, 250)
-    private val cardGlass = Color.argb(205, 24, 28, 56)
-    private val btnInactive = Color.rgb(40, 44, 76)
+    private val neonPurple = Color.rgb(147, 51, 234)
+    private val neonViolet = Color.rgb(192, 132, 252)
+    private val darkPill = Color.rgb(18, 13, 36)
+    private val btnDark = Color.rgb(24, 18, 44)
 
     private var mediaSession: MediaSession? = null
     private val CHANNEL_ID = "sq_music_channel"
@@ -165,9 +169,10 @@ class MainActivity : Activity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = bg
-        window.navigationBarColor = bg
+        window.statusBarColor = bgDeep
+        window.navigationBarColor = bgDeep
 
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         prefs = getSharedPreferences("sqwazer_prefs", Context.MODE_PRIVATE)
         loadFavoritesFromPrefs()
 
@@ -205,7 +210,7 @@ class MainActivity : Activity() {
         val rootContainer = FrameLayout(this).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(bg, Color.rgb(34, 18, 76), Color.rgb(14, 16, 36))
+                intArrayOf(bgDeep, bgMid, bgDeep)
             )
         }
 
@@ -228,10 +233,10 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(purpleActive, Color.rgb(92, 52, 210))
+                intArrayOf(neonPurple, Color.rgb(76, 29, 149))
             ).apply {
-                cornerRadius = 18f
-                setStroke(2, purpleGlow)
+                cornerRadius = 20f
+                setStroke(2, neonViolet)
             }
         }
         topBar.addView(logoBadge, LinearLayout.LayoutParams(68, 68).apply { setMargins(0, 0, 14, 0) })
@@ -250,7 +255,7 @@ class MainActivity : Activity() {
         brandRow.addView(TextView(this).apply {
             text = "Music"
             textSize = 24f
-            setTextColor(purpleGlow)
+            setTextColor(neonViolet)
             typeface = Typeface.DEFAULT_BOLD
         })
         brandCol.addView(brandRow)
@@ -258,7 +263,7 @@ class MainActivity : Activity() {
         trackCountText = TextView(this).apply {
             text = "Загрузка медиатеки..."
             textSize = 12f
-            setTextColor(Color.LTGRAY)
+            setTextColor(Color.rgb(180, 170, 210))
         }
         brandCol.addView(trackCountText)
         topBar.addView(brandCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -266,9 +271,9 @@ class MainActivity : Activity() {
         val scanBtn = TextView(this).apply {
             text = "↻ СКАН"
             textSize = 12f
-            setTextColor(white)
+            setTextColor(neonViolet)
             typeface = Typeface.DEFAULT_BOLD
-            background = rounded(btnInactive, 18)
+            background = neonPill(btnDark, 20, neonPurple)
             setPadding(18, 12, 18, 12)
             setOnClickListener { checkPermissionsAndLoad() }
         }
@@ -278,12 +283,8 @@ class MainActivity : Activity() {
         val searchBox = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(16, 4, 12, 4)
-            background = GradientDrawable().apply {
-                setColor(Color.argb(180, 26, 30, 58))
-                cornerRadius = 20f
-                setStroke(1, Color.argb(100, 139, 92, 246))
-            }
+            setPadding(18, 4, 12, 4)
+            background = neonPill(darkPill, 24, neonPurple)
         }
         searchBox.addView(TextView(this).apply {
             text = "🔍"
@@ -292,7 +293,7 @@ class MainActivity : Activity() {
         })
         searchInput = EditText(this).apply {
             hint = "Поиск музыки (телефон и онлайн)..."
-            setHintTextColor(Color.GRAY)
+            setHintTextColor(Color.rgb(130, 120, 165))
             setTextColor(white)
             textSize = 14f
             background = null
@@ -304,7 +305,7 @@ class MainActivity : Activity() {
         clearSearchBtn = TextView(this).apply {
             text = "✕"
             textSize = 15f
-            setTextColor(Color.LTGRAY)
+            setTextColor(neonViolet)
             setPadding(12, 8, 8, 8)
             visibility = View.GONE
             setOnClickListener { searchInput.setText("") }
@@ -313,6 +314,7 @@ class MainActivity : Activity() {
         listScreen.addView(searchBox, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             setMargins(0, 0, 0, 12)
         })
+
         searchInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
@@ -339,7 +341,7 @@ class MainActivity : Activity() {
             setTextColor(white)
             gravity = Gravity.CENTER
             typeface = Typeface.DEFAULT_BOLD
-            background = rounded(purpleActive, 16)
+            background = neonPill(neonPurple, 18, neonViolet)
             setPadding(0, 13, 0, 13)
             setOnClickListener {
                 currentTab = 0
@@ -353,7 +355,7 @@ class MainActivity : Activity() {
             setTextColor(white)
             gravity = Gravity.CENTER
             typeface = Typeface.DEFAULT_BOLD
-            background = rounded(btnInactive, 16)
+            background = neonPill(btnDark, 18, neonPurple)
             setPadding(0, 13, 0, 13)
             setOnClickListener {
                 currentTab = 1
@@ -367,7 +369,7 @@ class MainActivity : Activity() {
             setTextColor(white)
             gravity = Gravity.CENTER
             typeface = Typeface.DEFAULT_BOLD
-            background = rounded(btnInactive, 16)
+            background = neonPill(btnDark, 18, neonPurple)
             setPadding(0, 13, 0, 13)
             setOnClickListener {
                 currentTab = 2
@@ -379,9 +381,9 @@ class MainActivity : Activity() {
                 }
             }
         }
-        filterRow.addView(filterAllBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 0, 4, 0) })
-        filterRow.addView(filterFavBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(4, 0, 4, 0) })
-        filterRow.addView(filterOnlineBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(4, 0, 0, 0) })
+        filterRow.addView(filterAllBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 0, 5, 0) })
+        filterRow.addView(filterFavBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(5, 0, 5, 0) })
+        filterRow.addView(filterOnlineBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(5, 0, 0, 0) })
         listScreen.addView(filterRow)
 
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -391,18 +393,14 @@ class MainActivity : Activity() {
 
         miniPlayer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                setColor(Color.rgb(32, 36, 70))
-                cornerRadius = 24f
-                setStroke(2, purpleActive)
-            }
+            background = neonPill(darkPill, 26, neonViolet)
             visibility = View.GONE
             setOnClickListener { openFullPlayer() }
         }
 
         miniProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            progressDrawable?.setColorFilter(purpleGlow, PorterDuff.Mode.SRC_IN)
-            setPadding(16, 0, 16, 0)
+            progressDrawable?.setColorFilter(neonViolet, PorterDuff.Mode.SRC_IN)
+            setPadding(18, 0, 18, 0)
         }
         miniPlayer.addView(miniProgress, LinearLayout.LayoutParams(-1, 6))
 
@@ -429,7 +427,7 @@ class MainActivity : Activity() {
         miniArtist = TextView(this).apply {
             text = "SQ-Music"
             textSize = 13f
-            setTextColor(purpleGlow)
+            setTextColor(neonViolet)
             maxLines = 1
         }
         miniTextCol.addView(miniTitle)
@@ -444,7 +442,8 @@ class MainActivity : Activity() {
             typeface = Typeface.DEFAULT_BOLD
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(purpleActive)
+                setColor(neonPurple)
+                setStroke(2, neonViolet)
             }
             setOnClickListener { togglePlayPause() }
         }
@@ -456,7 +455,7 @@ class MainActivity : Activity() {
         })
         playerScreen = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 24, 24, 24)
+            setPadding(24, 24, 24, 20)
             visibility = View.GONE
             gravity = Gravity.CENTER_HORIZONTAL
         }
@@ -466,125 +465,123 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         val backBtn = TextView(this).apply {
-            text = "⌄  СПИСОК"
-            textSize = 12f
-            setTextColor(white)
+            text = "⌄"
+            textSize = 22f
+            setTextColor(neonViolet)
+            gravity = Gravity.CENTER
             typeface = Typeface.DEFAULT_BOLD
-            background = rounded(btnInactive, 18)
-            setPadding(18, 12, 18, 12)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(btnDark)
+                setStroke(1, neonPurple)
+            }
             setOnClickListener { closeFullPlayer() }
         }
         val nowPlayingLabel = TextView(this).apply {
-            text = "SQ-MUSIC PLAYER"
-            textSize = 11f
-            setTextColor(purpleGlow)
+            text = "Сейчас играет"
+            textSize = 18f
+            setTextColor(white)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
         }
         val eqBtn = TextView(this).apply {
-            text = "🎛 ЭКВАЛАЙЗЕР"
-            textSize = 12f
-            setTextColor(white)
+            text = "⋮"
+            textSize = 22f
+            setTextColor(neonViolet)
+            gravity = Gravity.CENTER
             typeface = Typeface.DEFAULT_BOLD
-            background = rounded(btnInactive, 18)
-            setPadding(16, 12, 16, 12)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(btnDark)
+                setStroke(1, neonPurple)
+            }
             setOnClickListener { showEqualizerDialog() }
         }
 
-        playerTopBar.addView(backBtn)
+        playerTopBar.addView(backBtn, LinearLayout.LayoutParams(78, 78))
         playerTopBar.addView(nowPlayingLabel, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        playerTopBar.addView(eqBtn)
+        playerTopBar.addView(eqBtn, LinearLayout.LayoutParams(78, 78))
         playerScreen.addView(playerTopBar, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         val coverWrapper = FrameLayout(this).apply {
-            val glowBg = View(this@MainActivity).apply {
-                background = GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    intArrayOf(Color.argb(90, 139, 92, 246), Color.argb(30, 56, 189, 248))
-                ).apply { cornerRadius = 60f }
+            val outerGlow = View(this@MainActivity).apply {
+                background = GradientDrawable().apply {
+                    setColor(Color.argb(65, 147, 51, 234))
+                    cornerRadius = 56f
+                }
             }
-            addView(glowBg, FrameLayout.LayoutParams(680, 680, Gravity.CENTER))
+            addView(outerGlow, FrameLayout.LayoutParams(680, 680, Gravity.CENTER))
 
             val coverCard = FrameLayout(this@MainActivity).apply {
                 background = GradientDrawable().apply {
-                    setColor(Color.rgb(20, 23, 46))
+                    setColor(Color.rgb(16, 11, 32))
                     cornerRadius = 46f
-                    setStroke(2, Color.argb(150, 167, 139, 250))
+                    setStroke(3, neonViolet)
                 }
-                setPadding(12, 12, 12, 12)
+                setPadding(8, 8, 8, 8)
             }
             cover = ImageView(this@MainActivity).apply {
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 setImageDrawable(defaultNote)
             }
             coverCard.addView(cover, FrameLayout.LayoutParams(-1, -1))
-            addView(coverCard, FrameLayout.LayoutParams(640, 640, Gravity.CENTER))
+            addView(coverCard, FrameLayout.LayoutParams(650, 650, Gravity.CENTER))
         }
         playerScreen.addView(coverWrapper, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        val glassCard = LinearLayout(this).apply {
+        val titlePill = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 24, 24, 26)
-            background = GradientDrawable().apply {
-                setColor(cardGlass)
-                cornerRadius = 38f
-                setStroke(1, Color.argb(110, 167, 139, 250))
+            gravity = Gravity.CENTER
+            setPadding(24, 18, 24, 18)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.rgb(34, 21, 66), Color.rgb(16, 11, 32))
+            ).apply {
+                cornerRadius = 32f
+                setStroke(1, neonPurple)
             }
         }
-
-        val infoRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(4, 0, 4, 16)
-        }
-        val songTextCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         songTitle = TextView(this).apply {
             text = "Выбери песню"
-            textSize = 22f
+            textSize = 20f
             setTextColor(white)
             typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
             maxLines = 1
         }
         songArtist = TextView(this).apply {
             text = "SQ-Music"
-            textSize = 15f
-            setTextColor(purpleGlow)
+            textSize = 14f
+            setTextColor(Color.rgb(195, 185, 225))
+            gravity = Gravity.CENTER
             maxLines = 1
             setPadding(0, 4, 0, 0)
         }
-        songTextCol.addView(songTitle)
-        songTextCol.addView(songArtist)
-        infoRow.addView(songTextCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-
-        favButton = TextView(this).apply {
-            text = "♡"
-            textSize = 28f
-            setTextColor(Color.LTGRAY)
-            gravity = Gravity.CENTER
-            setPadding(16, 4, 6, 4)
-            setOnClickListener { toggleFavorite() }
-        }
-        infoRow.addView(favButton)
-        glassCard.addView(infoRow)
-
-        val progressRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 4, 0, 20)
-        }
-        currentTimeText = TextView(this).apply { text = "0:00"; textSize = 12f; setTextColor(Color.LTGRAY) }
-        seekBar = SeekBar(this).apply {
-            progressDrawable?.setColorFilter(purpleActive, PorterDuff.Mode.SRC_IN)
-            thumb?.setColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN)
-        }
-        totalTimeText = TextView(this).apply { text = "0:00"; textSize = 12f; setTextColor(Color.LTGRAY) }
-
-        progressRow.addView(currentTimeText)
-        progressRow.addView(seekBar, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-            setMargins(10, 0, 10, 0)
+        titlePill.addView(songTitle)
+        titlePill.addView(songArtist)
+        playerScreen.addView(titlePill, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(0, 4, 0, 16)
         })
-        progressRow.addView(totalTimeText)
-        glassCard.addView(progressRow)
+        seekBar = SeekBar(this).apply {
+            progressDrawable?.setColorFilter(neonPurple, PorterDuff.Mode.SRC_IN)
+            thumb?.setColorFilter(neonViolet, PorterDuff.Mode.SRC_IN)
+        }
+        playerScreen.addView(seekBar, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        val timeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(12, 0, 12, 12)
+        }
+        currentTimeText = TextView(this).apply { text = "0:00"; textSize = 12f; setTextColor(Color.rgb(190, 180, 220)) }
+        totalTimeText = TextView(this).apply {
+            text = "0:00"
+            textSize = 12f
+            setTextColor(Color.rgb(190, 180, 220))
+            gravity = Gravity.END
+        }
+        timeRow.addView(currentTimeText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        timeRow.addView(totalTimeText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        playerScreen.addView(timeRow, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -600,15 +597,16 @@ class MainActivity : Activity() {
         val controls = LinearLayout(this).apply {
             gravity = Gravity.CENTER
             orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 4, 0, 18)
         }
 
-        shuffleButton = makeSideBtn("⇄", false).apply {
+        shuffleButton = makeSquareBtn("⇄", false).apply {
             setOnClickListener {
                 isShuffle = !isShuffle
                 updateModeButtons()
             }
         }
-        val prevBtn = makeSideBtn("⏮", true).apply { setOnClickListener { playPrevious() } }
+        val prevBtn = makeSquareBtn("⏮", true).apply { setOnClickListener { playPrevious() } }
 
         playButton = TextView(this).apply {
             text = "▶"
@@ -618,30 +616,98 @@ class MainActivity : Activity() {
             typeface = Typeface.DEFAULT_BOLD
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(purpleActive, Color.rgb(92, 52, 210))
+                intArrayOf(neonPurple, Color.rgb(88, 28, 135))
             ).apply {
                 shape = GradientDrawable.OVAL
-                setStroke(3, Color.argb(160, 255, 255, 255))
+                setStroke(4, neonViolet)
             }
             setOnClickListener { togglePlayPause() }
         }
 
-        val nextBtn = makeSideBtn("⏭", true).apply { setOnClickListener { playNext() } }
-        repeatButton = makeSideBtn("↻", false).apply {
+        val nextBtn = makeSquareBtn("⏭", true).apply { setOnClickListener { playNext() } }
+        repeatButton = makeSquareBtn("↻", false).apply {
             setOnClickListener {
                 repeatMode = (repeatMode + 1) % 3
                 updateModeButtons()
             }
         }
 
-        controls.addView(shuffleButton)
-        controls.addView(prevBtn)
-        controls.addView(playButton, LinearLayout.LayoutParams(136, 136).apply { setMargins(14, 0, 14, 0) })
-        controls.addView(nextBtn)
-        controls.addView(repeatButton)
-        glassCard.addView(controls)
+        controls.addView(shuffleButton, LinearLayout.LayoutParams(88, 88).apply { setMargins(8, 0, 8, 0) })
+        controls.addView(prevBtn, LinearLayout.LayoutParams(96, 96).apply { setMargins(8, 0, 12, 0) })
+        controls.addView(playButton, LinearLayout.LayoutParams(142, 142).apply { setMargins(8, 0, 8, 0) })
+        controls.addView(nextBtn, LinearLayout.LayoutParams(96, 96).apply { setMargins(12, 0, 8, 0) })
+        controls.addView(repeatButton, LinearLayout.LayoutParams(88, 88).apply { setMargins(8, 0, 8, 0) })
+        playerScreen.addView(controls)
 
-        playerScreen.addView(glassCard, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT))
+        val actionCapsule = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(16, 12, 16, 12)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.rgb(34, 21, 66), Color.rgb(18, 13, 36), Color.rgb(34, 21, 66))
+            ).apply {
+                cornerRadius = 36f
+                setStroke(1, neonPurple)
+            }
+        }
+
+        favButton = TextView(this).apply {
+            text = "♡"
+            textSize = 24f
+            setTextColor(neonViolet)
+            gravity = Gravity.CENTER
+            setOnClickListener { toggleFavorite() }
+        }
+        val listShortcutBtn = TextView(this).apply {
+            text = "≡+"
+            textSize = 22f
+            setTextColor(white)
+            gravity = Gravity.CENTER
+            setOnClickListener { closeFullPlayer() }
+        }
+        val eqShortcutBtn = TextView(this).apply {
+            text = "🎛"
+            textSize = 20f
+            setTextColor(white)
+            gravity = Gravity.CENTER
+            setOnClickListener { showEqualizerDialog() }
+        }
+
+        actionCapsule.addView(favButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        actionCapsule.addView(listShortcutBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        actionCapsule.addView(eqShortcutBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        playerScreen.addView(actionCapsule, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(0, 0, 0, 14)
+        })
+
+        val volumeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(8, 0, 8, 4)
+        }
+        volumeRow.addView(TextView(this).apply { text = "🔈"; textSize = 16f; setTextColor(Color.LTGRAY) })
+
+        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        volumeBar = SeekBar(this).apply {
+            max = maxVol
+            progress = curVol
+            progressDrawable?.setColorFilter(neonPurple, PorterDuff.Mode.SRC_IN)
+            thumb?.setColorFilter(neonViolet, PorterDuff.Mode.SRC_IN)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (fromUser) audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, p, 0)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+        volumeRow.addView(volumeBar, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            setMargins(10, 0, 10, 0)
+        })
+        volumeRow.addView(TextView(this).apply { text = "🔊"; textSize = 16f; setTextColor(Color.LTGRAY) })
+        playerScreen.addView(volumeRow, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         rootContainer.addView(listScreen, FrameLayout.LayoutParams(-1, -1))
         rootContainer.addView(playerScreen, FrameLayout.LayoutParams(-1, -1))
@@ -712,33 +778,33 @@ class MainActivity : Activity() {
         val song = activeSongs.getOrNull(currentSong)
         val isFav = song != null && isSongFavorite(song)
         favButton.text = if (isFav) "♥" else "♡"
-        favButton.setTextColor(if (isFav) Color.rgb(255, 95, 135) else Color.LTGRAY)
+        favButton.setTextColor(if (isFav) Color.rgb(255, 85, 145) else neonViolet)
     }
 
     private fun updateFilterTabs() {
-        filterAllBtn.background = rounded(if (currentTab == 0) purpleActive else btnInactive, 16)
-        filterFavBtn.background = rounded(if (currentTab == 1) purpleActive else btnInactive, 16)
-        filterOnlineBtn.background = rounded(if (currentTab == 2) purpleActive else btnInactive, 16)
+        filterAllBtn.background = if (currentTab == 0) neonPill(neonPurple, 18, neonViolet) else neonPill(btnDark, 18, neonPurple)
+        filterFavBtn.background = if (currentTab == 1) neonPill(neonPurple, 18, neonViolet) else neonPill(btnDark, 18, neonPurple)
+        filterOnlineBtn.background = if (currentTab == 2) neonPill(neonPurple, 18, neonViolet) else neonPill(btnDark, 18, neonPurple)
     }
 
     private fun updateModeButtons() {
-        shuffleButton.background = rounded(if (isShuffle) purpleActive else btnInactive, 20)
-        shuffleButton.setTextColor(if (isShuffle) white else Color.LTGRAY)
+        shuffleButton.background = if (isShuffle) neonPill(neonPurple, 22, neonViolet) else neonPill(btnDark, 22, neonPurple)
+        shuffleButton.setTextColor(if (isShuffle) white else neonViolet)
 
         when (repeatMode) {
             0 -> {
                 repeatButton.text = "↻"
-                repeatButton.background = rounded(btnInactive, 20)
-                repeatButton.setTextColor(Color.LTGRAY)
+                repeatButton.background = neonPill(btnDark, 22, neonPurple)
+                repeatButton.setTextColor(neonViolet)
             }
             1 -> {
                 repeatButton.text = "↻"
-                repeatButton.background = rounded(purpleActive, 20)
+                repeatButton.background = neonPill(neonPurple, 22, neonViolet)
                 repeatButton.setTextColor(white)
             }
             2 -> {
                 repeatButton.text = "↻1"
-                repeatButton.background = rounded(purpleActive, 20)
+                repeatButton.background = neonPill(neonPurple, 22, neonViolet)
                 repeatButton.setTextColor(white)
             }
         }
@@ -771,7 +837,7 @@ class MainActivity : Activity() {
             val container = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(40, 24, 40, 20)
-                setBackgroundColor(Color.rgb(22, 25, 48))
+                setBackgroundColor(bgMid)
             }
 
             val presetsRow = LinearLayout(this).apply {
@@ -800,7 +866,7 @@ class MainActivity : Activity() {
                     setTextColor(white)
                     gravity = Gravity.CENTER
                     typeface = Typeface.DEFAULT_BOLD
-                    background = rounded(purpleActive, 14)
+                    background = neonPill(neonPurple, 14, neonViolet)
                     setPadding(8, 12, 8, 12)
                     setOnClickListener {
                         val curve = presetCurves[pIdx]
@@ -837,8 +903,8 @@ class MainActivity : Activity() {
                 val slider = SeekBar(this).apply {
                     max = range
                     progress = eq.getBandLevel(band) - minLevel
-                    progressDrawable?.setColorFilter(purpleActive, PorterDuff.Mode.SRC_IN)
-                    thumb?.setColorFilter(white, PorterDuff.Mode.SRC_IN)
+                    progressDrawable?.setColorFilter(neonPurple, PorterDuff.Mode.SRC_IN)
+                    thumb?.setColorFilter(neonViolet, PorterDuff.Mode.SRC_IN)
                     setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                         override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                             if (fromUser) {
@@ -865,6 +931,7 @@ class MainActivity : Activity() {
     }
 
     private fun openFullPlayer() {
+        volumeBar.progress = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
         listScreen.visibility = View.GONE
         playerScreen.visibility = View.VISIBLE
     }
@@ -902,33 +969,29 @@ class MainActivity : Activity() {
             player?.seekTo(0)
             return
         }
-        currentSong = if (isShuffle) activeSongs.indices.random() else (currentSong + 1) % activeSongs.size
-        playSong(currentSong, openPlayer = false)
+currentSong = if (isShuffle) activeSongs.indices.random() else (currentSong + 1) % activeSongs.size
+playSong(currentSong, openPlayer = false)
     }
-    private fun formatTime(ms: Long): String {
+        private fun formatTime(ms: Long): String {
         val totalSeconds = ms / 1000
         val minutes = totalSeconds / 60
         val seconds = totalSeconds % 60
         return String.format("%d:%02d", minutes, seconds)
     }
 
-    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
-        setColor(color)
+    private fun neonPill(bgColor: Int, radius: Int, borderColor: Int) = GradientDrawable().apply {
+        setColor(bgColor)
         cornerRadius = radius.toFloat()
-        setStroke(1, Color.rgb(90, 100, 160))
+        setStroke(1, borderColor)
     }
 
-    private fun makeSideBtn(textValue: String, isPrimary: Boolean) = TextView(this).apply {
+    private fun makeSquareBtn(textValue: String, isPrimary: Boolean) = TextView(this).apply {
         text = textValue
-        textSize = if (isPrimary) 18f else 17f
-        setTextColor(if (isPrimary) Color.WHITE else Color.LTGRAY)
+        textSize = if (isPrimary) 20f else 18f
+        setTextColor(if (isPrimary) Color.WHITE else neonViolet)
         gravity = Gravity.CENTER
         typeface = Typeface.DEFAULT_BOLD
-        background = rounded(if (isPrimary) Color.rgb(65, 68, 115) else btnInactive, 20)
-        setPadding(4, 18, 4, 18)
-        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-            setMargins(6, 0, 6, 0)
-        }
+        background = neonPill(btnDark, 24, neonPurple)
     }
 
     private fun getRoundedBitmap(bitmap: Bitmap, cornerRadiusPx: Float): Bitmap {
@@ -947,11 +1010,11 @@ class MainActivity : Activity() {
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(65, 55, 125)
+            color = Color.rgb(34, 21, 66)
             style = Paint.Style.FILL
         }
         canvas.drawRoundRect(0f, 0f, size.toFloat(), size.toFloat(), 36f, 36f, paint)
-        paint.color = Color.WHITE
+        paint.color = neonViolet
         paint.textSize = 104f
         paint.textAlign = Paint.Align.CENTER
         canvas.drawText("♫", size / 2f, size / 2f + 36f, paint)
@@ -1018,7 +1081,7 @@ class MainActivity : Activity() {
         } catch (_: Exception) {}
     }
 
-        private fun fetchOnlineTracks(query: String) {
+    private fun fetchOnlineTracks(query: String) {
         isOnlineLoading = true
         if (currentTab == 2) renderSongList()
 
@@ -1055,15 +1118,7 @@ class MainActivity : Activity() {
 
                         if (trackId.isNotEmpty()) {
                             val streamUri = Uri.parse("$baseHost/v1/tracks/$trackId/stream?app_name=SQMusic")
-                            loadedList.add(
-                                SongData(
-                                    uri = streamUri,
-                                    title = title,
-                                    artist = artist,
-                                    isOnline = true,
-                                    artworkUrl = artUrl
-                                )
-                            )
+                            loadedList.add(SongData(streamUri, title, artist, isOnline = true, artworkUrl = artUrl))
                         }
                     }
                 }
@@ -1077,8 +1132,6 @@ class MainActivity : Activity() {
             }
         }.start()
     }
-
-
     private fun renderSongList() {
         list.removeAllViews()
         activeSongs.clear()
@@ -1088,14 +1141,14 @@ class MainActivity : Activity() {
             list.addView(TextView(this).apply {
                 text = "⏳ Загружаем треки из сети..."
                 textSize = 15f
-                setTextColor(purpleGlow)
+                setTextColor(neonViolet)
                 gravity = Gravity.CENTER
                 setPadding(20, 80, 20, 20)
             })
             return
         }
 
-                var sourceList: List<SongData> = when (currentTab) {
+        var sourceList: List<SongData> = when (currentTab) {
             0 -> localSongs
             1 -> savedFavorites
             else -> onlineSongs
@@ -1107,7 +1160,6 @@ class MainActivity : Activity() {
                 it.title.lowercase().contains(q) || it.artist.lowercase().contains(q)
             }
         }
-
         activeSongs.addAll(sourceList)
 
         trackCountText.text = when (currentTab) {
@@ -1120,7 +1172,7 @@ class MainActivity : Activity() {
             val emptyMsg = when {
                 currentTab == 2 -> "Ничего не найдено.\nПроверьте интернет или измените запрос."
                 searchQuery.isNotEmpty() -> "Ничего не найдено по запросу «$searchQuery»"
-                currentTab == 1 -> "В избранном пока пусто.\nНажмите ♡ рядом с любым треком (на телефоне или онлайн)."
+                currentTab == 1 -> "В избранном пока пусто.\nНажмите ♡ рядом с любым треком."
                 else -> "Музыка на телефоне не найдена"
             }
             list.addView(TextView(this).apply {
@@ -1142,9 +1194,9 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(16, 16, 18, 16)
                 background = GradientDrawable().apply {
-                    setColor(if (isPlayingNow) Color.rgb(46, 42, 88) else Color.rgb(30, 34, 64))
-                    cornerRadius = 22f
-                    setStroke(if (isPlayingNow) 2 else 1, if (isPlayingNow) purpleGlow else Color.rgb(75, 85, 140))
+                    setColor(if (isPlayingNow) Color.rgb(34, 21, 66) else darkPill)
+                    cornerRadius = 24f
+                    setStroke(if (isPlayingNow) 2 else 1, if (isPlayingNow) neonViolet else Color.rgb(70, 35, 130))
                 }
             }
 
@@ -1163,14 +1215,14 @@ class MainActivity : Activity() {
             val titleView = TextView(this).apply {
                 text = "$titlePrefix${song.title}"
                 textSize = 17f
-                setTextColor(if (isPlayingNow) purpleGlow else Color.WHITE)
+                setTextColor(if (isPlayingNow) neonViolet else Color.WHITE)
                 typeface = Typeface.DEFAULT_BOLD
                 maxLines = 1
             }
             val artistView = TextView(this).apply {
                 text = song.artist
                 textSize = 14f
-                setTextColor(Color.LTGRAY)
+                setTextColor(Color.rgb(190, 180, 220))
                 maxLines = 1
                 setPadding(0, 4, 0, 0)
             }
@@ -1182,7 +1234,7 @@ class MainActivity : Activity() {
             val heartBtn = TextView(this).apply {
                 text = if (isFav) "♥" else "♡"
                 textSize = 22f
-                setTextColor(if (isFav) Color.rgb(255, 95, 135) else Color.GRAY)
+                setTextColor(if (isFav) Color.rgb(255, 85, 145) else neonViolet)
                 setPadding(14, 8, 6, 8)
                 setOnClickListener { toggleFavoriteSong(song) }
             }
@@ -1258,10 +1310,10 @@ class MainActivity : Activity() {
             currentBitmap = defaultNoteBitmap
 
             Thread {
-                val bmp = loadSongBitmap(song, 640)
+                val bmp = loadSongBitmap(song, 650)
                 if (bmp != null) {
                     currentBitmap = bmp
-                    val bigRounded = getRoundedBitmap(bmp, 48f)
+                    val bigRounded = getRoundedBitmap(bmp, 44f)
                     val miniRounded = getRoundedBitmap(bmp, 22f)
                     runOnUiThread {
                         if (playingUriStr == song.uri.toString()) {
@@ -1373,4 +1425,3 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 }
-
