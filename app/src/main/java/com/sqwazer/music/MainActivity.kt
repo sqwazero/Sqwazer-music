@@ -1018,43 +1018,31 @@ class MainActivity : Activity() {
         } catch (_: Exception) {}
     }
 
-    private fun fetchOnlineTracks(query: String) {
+        private fun fetchOnlineTracks(query: String) {
         isOnlineLoading = true
         if (currentTab == 2) renderSongList()
 
         Thread {
             val loadedList = mutableListOf<SongData>()
             try {
-                val hosts = listOf(
-                    "https://audius.co",
-                    "https://audius.co",
-                    "https://audius.co"
-                )
-                var responseText: String? = null
-                var activeHost = hosts[0]
-
-                for (host in hosts) {
-                    try {
-                        val apiUrl = if (query.isEmpty()) {
-                            "$host/v1/tracks/trending?limit=30&app_name=SQMusic"
-                        } else {
-                            val encoded = URLEncoder.encode(query, "UTF-8")
-                            "$host/v1/tracks/search?query=$encoded&limit=30&app_name=SQMusic"
-                        }
-                        val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
-                            connectTimeout = 6000
-                            readTimeout = 6000
-                            requestMethod = "GET"
-                        }
-                        if (conn.responseCode == 200) {
-                            responseText = conn.inputStream.bufferedReader().use { it.readText() }
-                            activeHost = host
-                            break
-                        }
-                    } catch (_: Exception) {}
+                val baseHost = "https://" + "api.audius.co"
+                val apiUrl = if (query.isEmpty()) {
+                    "$baseHost/v1/tracks/trending?limit=30&app_name=SQMusic"
+                } else {
+                    val encoded = URLEncoder.encode(query, "UTF-8")
+                    "$baseHost/v1/tracks/search?query=$encoded&limit=30&app_name=SQMusic"
                 }
 
-                if (responseText != null) {
+                val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    requestMethod = "GET"
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("User-Agent", "SQ-Music/1.0")
+                }
+
+                if (conn.responseCode == 200) {
+                    val responseText = conn.inputStream.bufferedReader().use { it.readText() }
                     val dataArr = JSONObject(responseText).optJSONArray("data") ?: JSONArray()
                     for (i in 0 until dataArr.length()) {
                         val item = dataArr.getJSONObject(i)
@@ -1066,8 +1054,16 @@ class MainActivity : Activity() {
                         val artUrl = artObj?.optString("480x480")?.ifEmpty { artObj.optString("150x150") }
 
                         if (trackId.isNotEmpty()) {
-                            val streamUri = Uri.parse("$activeHost/v1/tracks/$trackId/stream?app_name=SQMusic")
-                            loadedList.add(SongData(streamUri, title, artist, isOnline = true, artworkUrl = artUrl))
+                            val streamUri = Uri.parse("$baseHost/v1/tracks/$trackId/stream?app_name=SQMusic")
+                            loadedList.add(
+                                SongData(
+                                    uri = streamUri,
+                                    title = title,
+                                    artist = artist,
+                                    isOnline = true,
+                                    artworkUrl = artUrl
+                                )
+                            )
                         }
                     }
                 }
@@ -1081,6 +1077,7 @@ class MainActivity : Activity() {
             }
         }.start()
     }
+
 
     private fun renderSongList() {
         list.removeAllViews()
