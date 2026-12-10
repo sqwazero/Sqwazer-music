@@ -149,9 +149,19 @@ private val songArtists = mutableListOf<String>()
             }
         }
 
-        val scan = makeButton("СКАНИРОВАТЬ МУЗЫКУ")
-        scan.textSize = 14f
-        card.addView(scan)
+        
+val scan = makeButton("СКАНИРОВАТЬ МУЗЫКУ")
+scan.textSize = 14f
+
+scan.layoutParams = LinearLayout.LayoutParams(
+    LinearLayout.LayoutParams.MATCH_PARENT,
+    48
+).apply {
+    setMargins(0, 12, 0, 4)
+}
+
+card.addView(scan)
+
 
         scan.setOnClickListener {
             checkPermission()
