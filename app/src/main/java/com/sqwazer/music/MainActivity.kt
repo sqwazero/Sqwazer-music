@@ -301,7 +301,7 @@ songArtists.add(artist)
 
         songTitle.text = songNames[index]
 songArtist.text = songArtists[index]
-
+    }
     override fun onDestroy() {
         player?.release()
         player = null
