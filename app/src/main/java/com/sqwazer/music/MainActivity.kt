@@ -19,7 +19,6 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
@@ -54,6 +53,11 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 
 class MainActivity : Activity() {
 
@@ -69,6 +73,7 @@ class MainActivity : Activity() {
     private lateinit var clearSearchBtn: TextView
     private lateinit var filterAllBtn: TextView
     private lateinit var filterFavBtn: TextView
+    private lateinit var filterOnlineBtn: TextView
 
     private lateinit var songTitle: TextView
     private lateinit var songArtist: TextView
@@ -94,14 +99,18 @@ class MainActivity : Activity() {
 
     private var isSeeking = false
     private val handler = Handler(Looper.getMainLooper())
+    private var onlineSearchRunnable: Runnable? = null
 
-    private val allSongs = mutableListOf<SongData>()
+    private val localSongs = mutableListOf<SongData>()
+    private val onlineSongs = mutableListOf<SongData>()
+    private val savedFavorites = mutableListOf<SongData>()
     private val activeSongs = mutableListOf<SongData>()
-    private val favoriteUris = mutableSetOf<String>()
-    private var showOnlyFavorites = false
+
+    private var currentTab = 0 // 0 - Все треки, 1 - Избранное, 2 - Онлайн
     private var searchQuery = ""
     private var currentSong = 0
     private var playingUriStr: String? = null
+    private var isOnlineLoading = false
 
     private var isShuffle = false
     private var repeatMode = 0
@@ -117,7 +126,13 @@ class MainActivity : Activity() {
     private val CHANNEL_ID = "sq_music_channel"
     private val NOTIF_ID = 101
 
-    data class SongData(val uri: Uri, val title: String, val artist: String)
+    data class SongData(
+        val uri: Uri,
+        val title: String,
+        val artist: String,
+        val isOnline: Boolean = false,
+        val artworkUrl: String? = null
+    )
 
     private val actionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -154,7 +169,7 @@ class MainActivity : Activity() {
         window.navigationBarColor = bg
 
         prefs = getSharedPreferences("sqwazer_prefs", Context.MODE_PRIVATE)
-        favoriteUris.addAll(prefs.getStringSet("favorites", emptySet()) ?: emptySet())
+        loadFavoritesFromPrefs()
 
         defaultNoteBitmap = createNoteBitmap()
         defaultNote = BitmapDrawable(resources, defaultNoteBitmap)
@@ -276,7 +291,7 @@ class MainActivity : Activity() {
             setPadding(0, 0, 10, 0)
         })
         searchInput = EditText(this).apply {
-            hint = "Поиск трека или артиста..."
+            hint = "Поиск музыки (телефон и онлайн)..."
             setHintTextColor(Color.GRAY)
             setTextColor(white)
             textSize = 14f
@@ -303,7 +318,13 @@ class MainActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 searchQuery = s?.toString()?.trim() ?: ""
                 clearSearchBtn.visibility = if (searchQuery.isEmpty()) View.GONE else View.VISIBLE
-                renderSongList()
+                if (currentTab == 2) {
+                    onlineSearchRunnable?.let { handler.removeCallbacks(it) }
+                    onlineSearchRunnable = Runnable { fetchOnlineTracks(searchQuery) }
+                    handler.postDelayed(onlineSearchRunnable!!, 500)
+                } else {
+                    renderSongList()
+                }
             }
             override fun afterTextChanged(s: Editable?) {}
         })
@@ -314,34 +335,53 @@ class MainActivity : Activity() {
         }
         filterAllBtn = TextView(this).apply {
             text = "ВСЕ ТРЕКИ"
-            textSize = 12f
+            textSize = 11f
             setTextColor(white)
             gravity = Gravity.CENTER
             typeface = Typeface.DEFAULT_BOLD
             background = rounded(purpleActive, 16)
             setPadding(0, 13, 0, 13)
             setOnClickListener {
-                showOnlyFavorites = false
+                currentTab = 0
                 updateFilterTabs()
                 renderSongList()
             }
         }
         filterFavBtn = TextView(this).apply {
             text = "♥ ИЗБРАННОЕ"
-            textSize = 12f
+            textSize = 11f
             setTextColor(white)
             gravity = Gravity.CENTER
             typeface = Typeface.DEFAULT_BOLD
             background = rounded(btnInactive, 16)
             setPadding(0, 13, 0, 13)
             setOnClickListener {
-                showOnlyFavorites = true
+                currentTab = 1
                 updateFilterTabs()
                 renderSongList()
             }
         }
-        filterRow.addView(filterAllBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 0, 6, 0) })
-        filterRow.addView(filterFavBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(6, 0, 0, 0) })
+        filterOnlineBtn = TextView(this).apply {
+            text = "🌐 ОНЛАЙН"
+            textSize = 11f
+            setTextColor(white)
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            background = rounded(btnInactive, 16)
+            setPadding(0, 13, 0, 13)
+            setOnClickListener {
+                currentTab = 2
+                updateFilterTabs()
+                if (onlineSongs.isEmpty() || searchQuery.isNotEmpty()) {
+                    fetchOnlineTracks(searchQuery)
+                } else {
+                    renderSongList()
+                }
+            }
+        }
+        filterRow.addView(filterAllBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 0, 4, 0) })
+        filterRow.addView(filterFavBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(4, 0, 4, 0) })
+        filterRow.addView(filterOnlineBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(4, 0, 0, 0) })
         listScreen.addView(filterRow)
 
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -481,6 +521,7 @@ class MainActivity : Activity() {
             addView(coverCard, FrameLayout.LayoutParams(640, 640, Gravity.CENTER))
         }
         playerScreen.addView(coverWrapper, LinearLayout.LayoutParams(-1, 0, 1f))
+
         val glassCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(24, 24, 24, 26)
@@ -609,9 +650,75 @@ class MainActivity : Activity() {
         handler.post(updateProgressTask)
         checkPermissionsAndLoad()
     }
+    private fun loadFavoritesFromPrefs() {
+        savedFavorites.clear()
+        val jsonStr = prefs.getString("saved_favorites_json", "[]") ?: "[]"
+        try {
+            val arr = JSONArray(jsonStr)
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                savedFavorites.add(
+                    SongData(
+                        uri = Uri.parse(obj.getString("uri")),
+                        title = obj.getString("title"),
+                        artist = obj.getString("artist"),
+                        isOnline = obj.optBoolean("isOnline", false),
+                        artworkUrl = obj.optString("artworkUrl", "").ifEmpty { null }
+                    )
+                )
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun saveFavoritesToPrefs() {
+        val arr = JSONArray()
+        savedFavorites.forEach { song ->
+            val obj = JSONObject().apply {
+                put("uri", song.uri.toString())
+                put("title", song.title)
+                put("artist", song.artist)
+                put("isOnline", song.isOnline)
+                put("artworkUrl", song.artworkUrl ?: "")
+            }
+            arr.put(obj)
+        }
+        prefs.edit().putString("saved_favorites_json", arr.toString()).apply()
+    }
+
+    private fun isSongFavorite(song: SongData): Boolean {
+        val u = song.uri.toString()
+        return savedFavorites.any { it.uri.toString() == u }
+    }
+
+    private fun toggleFavoriteSong(song: SongData) {
+        val u = song.uri.toString()
+        val existingIdx = savedFavorites.indexOfFirst { it.uri.toString() == u }
+        if (existingIdx >= 0) {
+            savedFavorites.removeAt(existingIdx)
+        } else {
+            savedFavorites.add(0, song)
+        }
+        saveFavoritesToPrefs()
+        updateFavoriteIcon()
+        renderSongList()
+    }
+
+    private fun toggleFavorite() {
+        val song = activeSongs.getOrNull(currentSong) ?: return
+        toggleFavoriteSong(song)
+    }
+
+    private fun updateFavoriteIcon() {
+        val song = activeSongs.getOrNull(currentSong)
+        val isFav = song != null && isSongFavorite(song)
+        favButton.text = if (isFav) "♥" else "♡"
+        favButton.setTextColor(if (isFav) Color.rgb(255, 95, 135) else Color.LTGRAY)
+    }
+
     private fun updateFilterTabs() {
-        filterAllBtn.background = rounded(if (!showOnlyFavorites) purpleActive else btnInactive, 16)
-        filterFavBtn.background = rounded(if (showOnlyFavorites) purpleActive else btnInactive, 16)
+        filterAllBtn.background = rounded(if (currentTab == 0) purpleActive else btnInactive, 16)
+        filterFavBtn.background = rounded(if (currentTab == 1) purpleActive else btnInactive, 16)
+        filterOnlineBtn.background = rounded(if (currentTab == 2) purpleActive else btnInactive, 16)
     }
 
     private fun updateModeButtons() {
@@ -635,29 +742,6 @@ class MainActivity : Activity() {
                 repeatButton.setTextColor(white)
             }
         }
-    }
-
-    private fun toggleFavoriteByUri(uriStr: String) {
-        if (favoriteUris.contains(uriStr)) {
-            favoriteUris.remove(uriStr)
-        } else {
-            favoriteUris.add(uriStr)
-        }
-        prefs.edit().putStringSet("favorites", favoriteUris.toSet()).apply()
-        updateFavoriteIcon()
-        renderSongList()
-    }
-
-    private fun toggleFavorite() {
-        val song = activeSongs.getOrNull(currentSong) ?: return
-        toggleFavoriteByUri(song.uri.toString())
-    }
-
-    private fun updateFavoriteIcon() {
-        val song = activeSongs.getOrNull(currentSong)
-        val isFav = song != null && favoriteUris.contains(song.uri.toString())
-        favButton.text = if (isFav) "♥" else "♡"
-        favButton.setTextColor(if (isFav) Color.rgb(255, 95, 135) else Color.LTGRAY)
     }
 
     private fun initEqualizer(sessionId: Int) {
@@ -821,7 +905,6 @@ class MainActivity : Activity() {
         currentSong = if (isShuffle) activeSongs.indices.random() else (currentSong + 1) % activeSongs.size
         playSong(currentSong, openPlayer = false)
     }
-
     private fun formatTime(ms: Long): String {
         val totalSeconds = ms / 1000
         val minutes = totalSeconds / 60
@@ -904,7 +987,7 @@ class MainActivity : Activity() {
 
     private fun loadMusic() {
         try {
-            allSongs.clear()
+            localSongs.clear()
             val uri = if (Build.VERSION.SDK_INT >= 29) MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
             else MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
 
@@ -927,45 +1010,128 @@ class MainActivity : Activity() {
                     val name = it.getString(titleCol) ?: "Без названия"
                     val rawArtist = it.getString(artistCol)
                     val artist = if (rawArtist.isNullOrBlank() || rawArtist == "<unknown>") "Неизвестный артист" else rawArtist
-                    allSongs.add(SongData(ContentUris.withAppendedId(uri, id), name, artist))
+                    localSongs.add(SongData(ContentUris.withAppendedId(uri, id), name, artist, isOnline = false))
                 }
             }
-            trackCountText.text = "Найдено треков: ${allSongs.size}"
+            if (currentTab == 0) trackCountText.text = "Найдено треков: ${localSongs.size}"
             renderSongList()
         } catch (_: Exception) {}
+    }
+
+    private fun fetchOnlineTracks(query: String) {
+        isOnlineLoading = true
+        if (currentTab == 2) renderSongList()
+
+        Thread {
+            val loadedList = mutableListOf<SongData>()
+            try {
+                val hosts = listOf(
+                    "https://audius.co",
+                    "https://audius.co",
+                    "https://audius.co"
+                )
+                var responseText: String? = null
+                var activeHost = hosts[0]
+
+                for (host in hosts) {
+                    try {
+                        val apiUrl = if (query.isEmpty()) {
+                            "$host/v1/tracks/trending?limit=30&app_name=SQMusic"
+                        } else {
+                            val encoded = URLEncoder.encode(query, "UTF-8")
+                            "$host/v1/tracks/search?query=$encoded&limit=30&app_name=SQMusic"
+                        }
+                        val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+                            connectTimeout = 6000
+                            readTimeout = 6000
+                            requestMethod = "GET"
+                        }
+                        if (conn.responseCode == 200) {
+                            responseText = conn.inputStream.bufferedReader().use { it.readText() }
+                            activeHost = host
+                            break
+                        }
+                    } catch (_: Exception) {}
+                }
+
+                if (responseText != null) {
+                    val dataArr = JSONObject(responseText).optJSONArray("data") ?: JSONArray()
+                    for (i in 0 until dataArr.length()) {
+                        val item = dataArr.getJSONObject(i)
+                        val trackId = item.optString("id")
+                        val title = item.optString("title", "Без названия")
+                        val userObj = item.optJSONObject("user")
+                        val artist = userObj?.optString("name", "Неизвестный артист") ?: "Неизвестный артист"
+                        val artObj = item.optJSONObject("artwork")
+                        val artUrl = artObj?.optString("480x480")?.ifEmpty { artObj.optString("150x150") }
+
+                        if (trackId.isNotEmpty()) {
+                            val streamUri = Uri.parse("$activeHost/v1/tracks/$trackId/stream?app_name=SQMusic")
+                            loadedList.add(SongData(streamUri, title, artist, isOnline = true, artworkUrl = artUrl))
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+
+            runOnUiThread {
+                isOnlineLoading = false
+                onlineSongs.clear()
+                onlineSongs.addAll(loadedList)
+                if (currentTab == 2) renderSongList()
+            }
+        }.start()
     }
 
     private fun renderSongList() {
         list.removeAllViews()
         activeSongs.clear()
 
-        var filtered = if (showOnlyFavorites) {
-            allSongs.filter { favoriteUris.contains(it.uri.toString()) }
-        } else {
-            allSongs
+        if (currentTab == 2 && isOnlineLoading) {
+            trackCountText.text = "Поиск в интернете..."
+            list.addView(TextView(this).apply {
+                text = "⏳ Загружаем треки из сети..."
+                textSize = 15f
+                setTextColor(purpleGlow)
+                gravity = Gravity.CENTER
+                setPadding(20, 80, 20, 20)
+            })
+            return
         }
 
-        if (searchQuery.isNotEmpty()) {
+        var sourceList = when (currentTab) {
+            0 -> localSongs
+            1 -> savedFavorites
+            else -> onlineSongs
+        }
+
+        if (currentTab != 2 && searchQuery.isNotEmpty()) {
             val q = searchQuery.lowercase()
-            filtered = filtered.filter {
+            sourceList = sourceList.filter {
                 it.title.lowercase().contains(q) || it.artist.lowercase().contains(q)
             }
         }
-        activeSongs.addAll(filtered)
+        activeSongs.addAll(sourceList)
+
+        trackCountText.text = when (currentTab) {
+            0 -> "На телефоне: ${activeSongs.size}"
+            1 -> "В избранном: ${activeSongs.size}"
+            else -> if (searchQuery.isEmpty()) "Топ онлайн: ${activeSongs.size}" else "Найдено онлайн: ${activeSongs.size}"
+        }
 
         if (activeSongs.isEmpty()) {
-            val emptyLabel = TextView(this).apply {
-                text = when {
-                    searchQuery.isNotEmpty() -> "Ничего не найдено по запросу «$searchQuery»"
-                    showOnlyFavorites -> "В избранном пока пусто.\nНажми ♡ рядом с песней."
-                    else -> "Музыка не найдена"
-                }
+            val emptyMsg = when {
+                currentTab == 2 -> "Ничего не найдено.\nПроверьте интернет или измените запрос."
+                searchQuery.isNotEmpty() -> "Ничего не найдено по запросу «$searchQuery»"
+                currentTab == 1 -> "В избранном пока пусто.\nНажмите ♡ рядом с любым треком (на телефоне или онлайн)."
+                else -> "Музыка на телефоне не найдена"
+            }
+            list.addView(TextView(this).apply {
+                text = emptyMsg
                 textSize = 15f
                 setTextColor(Color.LTGRAY)
                 gravity = Gravity.CENTER
                 setPadding(20, 60, 20, 20)
-            }
-            list.addView(emptyLabel)
+            })
             return
         }
 
@@ -991,8 +1157,13 @@ class MainActivity : Activity() {
             row.addView(thumb, LinearLayout.LayoutParams(96, 96).apply { setMargins(0, 0, 16, 0) })
 
             val infoCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            val titlePrefix = when {
+                isPlayingNow -> "▶  "
+                song.isOnline -> "🌐 "
+                else -> ""
+            }
             val titleView = TextView(this).apply {
-                text = if (isPlayingNow) "▶  ${song.title}" else song.title
+                text = "$titlePrefix${song.title}"
                 textSize = 17f
                 setTextColor(if (isPlayingNow) purpleGlow else Color.WHITE)
                 typeface = Typeface.DEFAULT_BOLD
@@ -1009,13 +1180,13 @@ class MainActivity : Activity() {
             infoCol.addView(artistView)
             row.addView(infoCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
-            val isFav = favoriteUris.contains(uriStr)
+            val isFav = isSongFavorite(song)
             val heartBtn = TextView(this).apply {
                 text = if (isFav) "♥" else "♡"
                 textSize = 22f
                 setTextColor(if (isFav) Color.rgb(255, 95, 135) else Color.GRAY)
                 setPadding(14, 8, 6, 8)
-                setOnClickListener { toggleFavoriteByUri(uriStr) }
+                setOnClickListener { toggleFavoriteSong(song) }
             }
             row.addView(heartBtn)
 
@@ -1025,7 +1196,7 @@ class MainActivity : Activity() {
 
             Thread {
                 try {
-                    val bmp = loadSongBitmap(song.uri, 160)
+                    val bmp = loadSongBitmap(song, 160)
                     if (bmp != null) {
                         val roundedBmp = getRoundedBitmap(bmp, 28f)
                         runOnUiThread { thumb.setImageBitmap(roundedBmp) }
@@ -1039,13 +1210,21 @@ class MainActivity : Activity() {
             }
         }
     }
-    private fun loadSongBitmap(songUri: Uri, reqSize: Int): Bitmap? {
+
+    private fun loadSongBitmap(song: SongData, reqSize: Int): Bitmap? {
         return try {
-            if (Build.VERSION.SDK_INT >= 29) {
-                contentResolver.loadThumbnail(songUri, Size(reqSize, reqSize), null)
+            if (song.isOnline) {
+                val urlStr = song.artworkUrl ?: return null
+                val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                }
+                conn.inputStream.use { BitmapFactory.decodeStream(it) }
+            } else if (Build.VERSION.SDK_INT >= 29) {
+                contentResolver.loadThumbnail(song.uri, Size(reqSize, reqSize), null)
             } else {
                 val retriever = MediaMetadataRetriever()
-                retriever.setDataSource(this, songUri)
+                retriever.setDataSource(this, song.uri)
                 val art = retriever.embeddedPicture
                 retriever.release()
                 if (art != null) BitmapFactory.decodeByteArray(art, 0, art.size) else null
@@ -1054,7 +1233,6 @@ class MainActivity : Activity() {
             null
         }
     }
-
     private fun playSong(index: Int, openPlayer: Boolean) {
         val song = activeSongs.getOrNull(index) ?: return
         try {
@@ -1077,16 +1255,25 @@ class MainActivity : Activity() {
             updateFavoriteIcon()
             renderSongList()
 
-            val bmp = loadSongBitmap(song.uri, 640)
-            currentBitmap = bmp ?: defaultNoteBitmap
+            cover.setImageDrawable(defaultNote)
+            miniCover.setImageDrawable(defaultNote)
+            currentBitmap = defaultNoteBitmap
 
-            if (bmp != null) {
-                cover.setImageBitmap(getRoundedBitmap(bmp, 48f))
-                miniCover.setImageBitmap(getRoundedBitmap(bmp, 22f))
-            } else {
-                cover.setImageDrawable(defaultNote)
-                miniCover.setImageDrawable(defaultNote)
-            }
+            Thread {
+                val bmp = loadSongBitmap(song, 640)
+                if (bmp != null) {
+                    currentBitmap = bmp
+                    val bigRounded = getRoundedBitmap(bmp, 48f)
+                    val miniRounded = getRoundedBitmap(bmp, 22f)
+                    runOnUiThread {
+                        if (playingUriStr == song.uri.toString()) {
+                            cover.setImageBitmap(bigRounded)
+                            miniCover.setImageBitmap(miniRounded)
+                            updateNotification()
+                        }
+                    }
+                }
+            }.start()
 
             if (openPlayer) openFullPlayer()
             updateNotification()
