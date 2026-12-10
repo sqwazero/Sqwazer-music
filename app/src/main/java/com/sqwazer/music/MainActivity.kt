@@ -1098,7 +1098,7 @@ class MainActivity : Activity() {
             return
         }
 
-        var sourceList = when (currentTab) {
+                var sourceList: List<SongData> = when (currentTab) {
             0 -> localSongs
             1 -> savedFavorites
             else -> onlineSongs
@@ -1110,6 +1110,7 @@ class MainActivity : Activity() {
                 it.title.lowercase().contains(q) || it.artist.lowercase().contains(q)
             }
         }
+
         activeSongs.addAll(sourceList)
 
         trackCountText.text = when (currentTab) {
