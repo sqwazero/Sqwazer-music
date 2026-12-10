@@ -345,8 +345,8 @@ override fun onCreate(savedInstanceState: Bundle?) {
         playerTopBar.addView(eqBtn)
         playerScreen.addView(playerTopBar, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT))
 
-        val coverWrapper = FrameLayout(this).apply {
-            val coverCard = FrameLayout(this).apply {
+                val coverWrapper = FrameLayout(this).apply {
+            val coverCard = FrameLayout(this@MainActivity).apply {
                 background = GradientDrawable().apply {
                     setColor(Color.rgb(22, 25, 48))
                     cornerRadius = 42f
@@ -354,13 +354,14 @@ override fun onCreate(savedInstanceState: Bundle?) {
                 }
                 setPadding(12, 12, 12, 12)
             }
-            cover = ImageView(this).apply {
+            cover = ImageView(this@MainActivity).apply {
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 setImageDrawable(defaultNote)
             }
             coverCard.addView(cover, FrameLayout.LayoutParams(-1, -1))
             addView(coverCard, FrameLayout.LayoutParams(620, 620, Gravity.CENTER))
         }
+
         playerScreen.addView(coverWrapper, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val glassCard = LinearLayout(this).apply {
