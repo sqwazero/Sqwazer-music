@@ -248,7 +248,11 @@ private fun makeButton(textValue: String): TextView {
         songNames.clear()
     songArtists.clear()
 
-        val uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        val uri = if (android.os.Build.VERSION.SDK_INT >= 29) {
+    MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+} else {
+    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+}
         val projection = arrayOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
