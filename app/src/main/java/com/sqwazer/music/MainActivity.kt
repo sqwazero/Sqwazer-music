@@ -177,13 +177,9 @@ class MainActivity : Activity() {
 
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (fromUser) {
-                    currentTimeText.text = formatTime(progress.toLong())
-                }
+                if (fromUser) currentTimeText.text = formatTime(progress.toLong())
             }
-            override fun onStartTrackingTouch(sb: SeekBar?) {
-                isSeeking = true
-            }
+            override fun onStartTrackingTouch(sb: SeekBar?) { isSeeking = true }
             override fun onStopTrackingTouch(sb: SeekBar?) {
                 isSeeking = false
                 sb?.let { player?.seekTo(it.progress.toLong()) }
@@ -253,8 +249,7 @@ class MainActivity : Activity() {
         handler.post(updateProgressTask)
         checkPermission()
     }
-
-    private fun formatTime(ms: Long): String {
+        private fun formatTime(ms: Long): String {
         val totalSeconds = ms / 1000
         val minutes = totalSeconds / 60
         val seconds = totalSeconds % 60
@@ -288,74 +283,157 @@ class MainActivity : Activity() {
         }
         canvas.drawRoundRect(0f, 0f, size.toFloat(), size.toFloat(), 32f, 32f, paint)
         paint.color = Color.WHITE
+        paint.textSize = 104f
+        paint.textAlign = Paint.Align.CENTER
+        canvas.drawText("♫", size / 2f, size / 2f + 36f, paint)
+        return BitmapDrawable(resources, bmp)
+    }
+
+    private fun checkPermission() {
+        val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
+        else Manifest.permission.READ_EXTERNAL_STORAGE
+        if (ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED) {
+            loadMusic()
+        } else {
+            ActivityCompat.requestPermissions(this, arrayOf(perm), 100)
         }
-row.addView(textView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-list.addView(row, LinearLayout.LayoutParams(-1, 74).apply { setMargins(0, 4, 0, 4) })
-Thread {
-try {
-val bmp = if (Build.VERSION.SDK_INT >= 29) {
-contentResolver.loadThumbnail(songUri, Size(120, 120), null)
-} else {
-val retriever = MediaMetadataRetriever()
-retriever.setDataSource(this, songUri)
-val art = retriever.embeddedPicture
-retriever.release()
-if (art != null) BitmapFactory.decodeByteArray(art, 0, art.size) else null
-}
-if (bmp != null) {
-runOnUiThread { thumb.setImageBitmap(bmp) }
-}
-} catch (_: Exception) {}
-}.start()
-val index = songs.size - 1
-row.setOnClickListener {
-currentSong = index
-playSong(index)
-}
-}
-}
-if (songs.isEmpty()) songTitle.text = "Музыка не найдена"
-} catch (e: Exception) {
-songTitle.text = "Ошибка сканирования"
-}
-}
-private fun playSong(index: Int) {
-if (index !in songs.indices) return
-try {
-currentSong = index
-player?.setMediaItem(songs[index])
-player?.prepare()
-player?.play()
-songTitle.text = songNames[index]
-songArtist.text = songArtists[index]
-playButton.text = "Ⅱ"
-seekBar.progress = 0
-currentTimeText.text = "0:00"
-cover.setImageDrawable(defaultNote)
-songCovers.getOrNull(index)?.let { songUri ->
-try {
-if (Build.VERSION.SDK_INT >= 29) {
-cover.setImageBitmap(contentResolver.loadThumbnail(songUri, Size(520, 520), null))
-} else {
-val retriever = MediaMetadataRetriever()
-retriever.setDataSource(this, songUri)
-retriever.embeddedPicture?.let { art ->
-cover.setImageBitmap(BitmapFactory.decodeByteArray(art, 0, art.size))
-}
-retriever.release()
-}
-} catch (_: Exception) {
-cover.setImageDrawable(defaultNote)
-}
-}
-} catch (e: Exception) {
-songTitle.text = "Ошибка воспроизведения"
-}
-}
-override fun onDestroy() {
-handler.removeCallbacks(updateProgressTask)
-player?.release()
-player = null
-super.onDestroy()
-}
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 100 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            loadMusic()
+        } else {
+            songTitle.text = "Нет доступа к музыке"
+        }
+    }
+
+    private fun loadMusic() {
+        try {
+            list.removeAllViews()
+            songs.clear()
+            songNames.clear()
+            songArtists.clear()
+            songCovers.clear()
+
+            val uri = if (Build.VERSION.SDK_INT >= 29) MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+            else MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+
+            val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST)
+            val cursor = contentResolver.query(uri, projection, "${MediaStore.Audio.Media.IS_MUSIC} != 0", null, "${MediaStore.Audio.Media.TITLE} ASC")
+
+            cursor?.use {
+                val idCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                val titleCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+                val artistCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+
+                while (it.moveToNext()) {
+                    val id = it.getLong(idCol)
+                    val name = it.getString(titleCol) ?: "Без названия"
+                    val artist = it.getString(artistCol) ?: "Неизвестный артист"
+                    val songUri = ContentUris.withAppendedId(uri, id)
+
+                    songs.add(MediaItem.fromUri(songUri))
+                    songNames.add(name)
+                    songArtists.add(artist)
+                    songCovers.add(songUri)
+
+                    val row = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(12, 8, 16, 8)
+                        background = rounded(Color.rgb(38, 42, 72), 18)
+                    }
+
+                    val thumb = ImageView(this).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        setImageDrawable(defaultNote)
+                    }
+                    val thumbParams = LinearLayout.LayoutParams(54, 54).apply {
+                        setMargins(0, 0, 14, 0)
+                    }
+                    row.addView(thumb, thumbParams)
+
+                    val textView = TextView(this).apply {
+                        text = "$name\n$artist"
+                        textSize = 14f
+                        setTextColor(Color.WHITE)
+                        maxLines = 2
+                    }
+                    row.addView(textView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+                    list.addView(row, LinearLayout.LayoutParams(-1, 74).apply { setMargins(0, 4, 0, 4) })
+
+                    Thread {
+                        try {
+                            val bmp = if (Build.VERSION.SDK_INT >= 29) {
+                                contentResolver.loadThumbnail(songUri, Size(120, 120), null)
+                            } else {
+                                val retriever = MediaMetadataRetriever()
+                                retriever.setDataSource(this, songUri)
+                                val art = retriever.embeddedPicture
+                                retriever.release()
+                                if (art != null) BitmapFactory.decodeByteArray(art, 0, art.size) else null
+                            }
+                            if (bmp != null) {
+                                runOnUiThread { thumb.setImageBitmap(bmp) }
+                            }
+                        } catch (_: Exception) {}
+                    }.start()
+
+                    val index = songs.size - 1
+                    row.setOnClickListener {
+                        currentSong = index
+                        playSong(index)
+                    }
+                }
+            }
+            if (songs.isEmpty()) songTitle.text = "Музыка не найдена"
+        } catch (e: Exception) {
+            songTitle.text = "Ошибка сканирования"
+        }
+    }
+
+    private fun playSong(index: Int) {
+        if (index !in songs.indices) return
+        try {
+            currentSong = index
+            player?.setMediaItem(songs[index])
+            player?.prepare()
+            player?.play()
+
+            songTitle.text = songNames[index]
+            songArtist.text = songArtists[index]
+            playButton.text = "Ⅱ"
+            seekBar.progress = 0
+            currentTimeText.text = "0:00"
+            cover.setImageDrawable(defaultNote)
+
+            songCovers.getOrNull(index)?.let { songUri ->
+                try {
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        cover.setImageBitmap(contentResolver.loadThumbnail(songUri, Size(520, 520), null))
+                    } else {
+                        val retriever = MediaMetadataRetriever()
+                        retriever.setDataSource(this, songUri)
+                        retriever.embeddedPicture?.let { art ->
+                            cover.setImageBitmap(BitmapFactory.decodeByteArray(art, 0, art.size))
+                        }
+                        retriever.release()
+                    }
+                } catch (_: Exception) {
+                    cover.setImageDrawable(defaultNote)
+                }
+            }
+        } catch (e: Exception) {
+            songTitle.text = "Ошибка воспроизведения"
+        }
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(updateProgressTask)
+        player?.release()
+        player = null
+        super.onDestroy()
+    }
 }
