@@ -19,7 +19,10 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
@@ -33,12 +36,16 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.text.Editable
+import android.text.TextWatcher
 import android.util.Size
 import android.view.Gravity
 import android.view.View
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
@@ -57,6 +64,9 @@ class MainActivity : Activity() {
     private lateinit var listScreen: LinearLayout
     private lateinit var playerScreen: LinearLayout
     private lateinit var list: LinearLayout
+    private lateinit var trackCountText: TextView
+    private lateinit var searchInput: EditText
+    private lateinit var clearSearchBtn: TextView
     private lateinit var filterAllBtn: TextView
     private lateinit var filterFavBtn: TextView
 
@@ -72,6 +82,7 @@ class MainActivity : Activity() {
     private lateinit var totalTimeText: TextView
 
     private lateinit var miniPlayer: LinearLayout
+    private lateinit var miniProgress: ProgressBar
     private lateinit var miniCover: ImageView
     private lateinit var miniTitle: TextView
     private lateinit var miniArtist: TextView
@@ -88,19 +99,22 @@ class MainActivity : Activity() {
     private val activeSongs = mutableListOf<SongData>()
     private val favoriteUris = mutableSetOf<String>()
     private var showOnlyFavorites = false
+    private var searchQuery = ""
     private var currentSong = 0
+    private var playingUriStr: String? = null
 
     private var isShuffle = false
     private var repeatMode = 0
 
-    private val bg = Color.rgb(10, 12, 28)
+    private val bg = Color.rgb(9, 11, 24)
     private val white = Color.WHITE
     private val purpleActive = Color.rgb(139, 92, 246)
-    private val cardGlass = Color.argb(190, 28, 32, 62)
-    private val btnInactive = Color.rgb(45, 48, 82)
+    private val purpleGlow = Color.rgb(167, 139, 250)
+    private val cardGlass = Color.argb(205, 24, 28, 56)
+    private val btnInactive = Color.rgb(40, 44, 76)
 
     private var mediaSession: MediaSession? = null
-    private val CHANNEL_ID = "sqwazer_music_channel"
+    private val CHANNEL_ID = "sq_music_channel"
     private val NOTIF_ID = 101
 
     data class SongData(val uri: Uri, val title: String, val artist: String)
@@ -124,15 +138,17 @@ class MainActivity : Activity() {
                     if (duration > 0) {
                         seekBar.max = duration.toInt()
                         seekBar.progress = position.toInt()
+                        miniProgress.max = duration.toInt()
+                        miniProgress.progress = position.toInt()
                         currentTimeText.text = formatTime(position)
                         totalTimeText.text = formatTime(duration)
                     }
                 }
             }
-            handler.postDelayed(this, 500)
+            handler.postDelayed(this, 400)
         }
     }
-override fun onCreate(savedInstanceState: Bundle?) {
+    override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = bg
         window.navigationBarColor = bg
@@ -174,46 +190,123 @@ override fun onCreate(savedInstanceState: Bundle?) {
         val rootContainer = FrameLayout(this).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(bg, Color.rgb(38, 22, 82), bg)
+                intArrayOf(bg, Color.rgb(34, 18, 76), Color.rgb(14, 16, 36))
             )
         }
 
         listScreen = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(22, 28, 22, 16)
+            setPadding(20, 26, 20, 14)
         }
 
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(4, 0, 4, 12)
+            setPadding(2, 0, 2, 14)
         }
 
-        val titleCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        titleCol.addView(TextView(this).apply {
-            text = "SQWAZER MUSIC"
-            textSize = 22f
+        val logoBadge = TextView(this).apply {
+            text = "SQ"
+            textSize = 18f
+            setTextColor(white)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(purpleActive, Color.rgb(92, 52, 210))
+            ).apply {
+                cornerRadius = 18f
+                setStroke(2, purpleGlow)
+            }
+        }
+        topBar.addView(logoBadge, LinearLayout.LayoutParams(68, 68).apply { setMargins(0, 0, 14, 0) })
+
+        val brandCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val brandRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        brandRow.addView(TextView(this).apply {
+            text = "SQ-"
+            textSize = 24f
             setTextColor(white)
             typeface = Typeface.DEFAULT_BOLD
         })
-        titleCol.addView(TextView(this).apply {
-            text = "ТВОЯ МЕДИАТЕКА"
-            textSize = 11f
-            setTextColor(Color.LTGRAY)
+        brandRow.addView(TextView(this).apply {
+            text = "Music"
+            textSize = 24f
+            setTextColor(purpleGlow)
+            typeface = Typeface.DEFAULT_BOLD
         })
-        topBar.addView(titleCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        brandCol.addView(brandRow)
+
+        trackCountText = TextView(this).apply {
+            text = "Загрузка медиатеки..."
+            textSize = 12f
+            setTextColor(Color.LTGRAY)
+        }
+        brandCol.addView(trackCountText)
+        topBar.addView(brandCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
         val scanBtn = TextView(this).apply {
             text = "↻ СКАН"
             textSize = 12f
             setTextColor(white)
             typeface = Typeface.DEFAULT_BOLD
-            background = rounded(purpleActive, 18)
+            background = rounded(btnInactive, 18)
             setPadding(18, 12, 18, 12)
             setOnClickListener { checkPermissionsAndLoad() }
         }
         topBar.addView(scanBtn)
         listScreen.addView(topBar)
+
+        val searchBox = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(16, 4, 12, 4)
+            background = GradientDrawable().apply {
+                setColor(Color.argb(180, 26, 30, 58))
+                cornerRadius = 20f
+                setStroke(1, Color.argb(100, 139, 92, 246))
+            }
+        }
+        searchBox.addView(TextView(this).apply {
+            text = "🔍"
+            textSize = 15f
+            setPadding(0, 0, 10, 0)
+        })
+        searchInput = EditText(this).apply {
+            hint = "Поиск трека или артиста..."
+            setHintTextColor(Color.GRAY)
+            setTextColor(white)
+            textSize = 14f
+            background = null
+            isSingleLine = true
+            setPadding(0, 12, 0, 12)
+        }
+        searchBox.addView(searchInput, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        clearSearchBtn = TextView(this).apply {
+            text = "✕"
+            textSize = 15f
+            setTextColor(Color.LTGRAY)
+            setPadding(12, 8, 8, 8)
+            visibility = View.GONE
+            setOnClickListener { searchInput.setText("") }
+        }
+        searchBox.addView(clearSearchBtn)
+        listScreen.addView(searchBox, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(0, 0, 0, 12)
+        })
+        searchInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                searchQuery = s?.toString()?.trim() ?: ""
+                clearSearchBtn.visibility = if (searchQuery.isEmpty()) View.GONE else View.VISIBLE
+                renderSongList()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
 
         val filterRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -226,7 +319,7 @@ override fun onCreate(savedInstanceState: Bundle?) {
             gravity = Gravity.CENTER
             typeface = Typeface.DEFAULT_BOLD
             background = rounded(purpleActive, 16)
-            setPadding(0, 12, 0, 12)
+            setPadding(0, 13, 0, 13)
             setOnClickListener {
                 showOnlyFavorites = false
                 updateFilterTabs()
@@ -240,7 +333,7 @@ override fun onCreate(savedInstanceState: Bundle?) {
             gravity = Gravity.CENTER
             typeface = Typeface.DEFAULT_BOLD
             background = rounded(btnInactive, 16)
-            setPadding(0, 12, 0, 12)
+            setPadding(0, 13, 0, 13)
             setOnClickListener {
                 showOnlyFavorites = true
                 updateFilterTabs()
@@ -257,37 +350,51 @@ override fun onCreate(savedInstanceState: Bundle?) {
         listScreen.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
         miniPlayer = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(14, 10, 14, 10)
-            background = rounded(Color.rgb(42, 46, 88), 22)
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(32, 36, 70))
+                cornerRadius = 24f
+                setStroke(2, purpleActive)
+            }
             visibility = View.GONE
             setOnClickListener { openFullPlayer() }
+        }
+
+        miniProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            progressDrawable?.setColorFilter(purpleGlow, PorterDuff.Mode.SRC_IN)
+            setPadding(16, 0, 16, 0)
+        }
+        miniPlayer.addView(miniProgress, LinearLayout.LayoutParams(-1, 6))
+
+        val miniContent = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(14, 10, 14, 12)
         }
 
         miniCover = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             setImageDrawable(defaultNote)
         }
-        miniPlayer.addView(miniCover, LinearLayout.LayoutParams(62, 62).apply { setMargins(0, 0, 14, 0) })
+        miniContent.addView(miniCover, LinearLayout.LayoutParams(72, 72).apply { setMargins(0, 0, 14, 0) })
 
         val miniTextCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         miniTitle = TextView(this).apply {
             text = "Не выбрано"
-            textSize = 15f
+            textSize = 16f
             setTextColor(white)
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
         }
         miniArtist = TextView(this).apply {
-            text = "SQWAZER MUSIC"
-            textSize = 12f
-            setTextColor(Color.LTGRAY)
+            text = "SQ-Music"
+            textSize = 13f
+            setTextColor(purpleGlow)
             maxLines = 1
         }
         miniTextCol.addView(miniTitle)
         miniTextCol.addView(miniArtist)
-        miniPlayer.addView(miniTextCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        miniContent.addView(miniTextCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
         miniPlayButton = TextView(this).apply {
             text = "▶"
@@ -295,10 +402,14 @@ override fun onCreate(savedInstanceState: Bundle?) {
             setTextColor(white)
             gravity = Gravity.CENTER
             typeface = Typeface.DEFAULT_BOLD
-            background = rounded(purpleActive, 20)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(purpleActive)
+            }
             setOnClickListener { togglePlayPause() }
         }
-        miniPlayer.addView(miniPlayButton, LinearLayout.LayoutParams(64, 64).apply { setMargins(10, 0, 0, 0) })
+        miniContent.addView(miniPlayButton, LinearLayout.LayoutParams(72, 72).apply { setMargins(10, 0, 0, 0) })
+        miniPlayer.addView(miniContent)
 
         listScreen.addView(miniPlayer, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             setMargins(0, 10, 0, 0)
@@ -320,13 +431,13 @@ override fun onCreate(savedInstanceState: Bundle?) {
             setTextColor(white)
             typeface = Typeface.DEFAULT_BOLD
             background = rounded(btnInactive, 18)
-            setPadding(16, 12, 16, 12)
+            setPadding(18, 12, 18, 12)
             setOnClickListener { closeFullPlayer() }
         }
         val nowPlayingLabel = TextView(this).apply {
-            text = "СЕЙЧАС ИГРАЕТ"
+            text = "SQ-MUSIC PLAYER"
             textSize = 11f
-            setTextColor(Color.LTGRAY)
+            setTextColor(purpleGlow)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
         }
@@ -345,12 +456,20 @@ override fun onCreate(savedInstanceState: Bundle?) {
         playerTopBar.addView(eqBtn)
         playerScreen.addView(playerTopBar, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT))
 
-                val coverWrapper = FrameLayout(this).apply {
+        val coverWrapper = FrameLayout(this).apply {
+            val glowBg = View(this@MainActivity).apply {
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(Color.argb(90, 139, 92, 246), Color.argb(30, 56, 189, 248))
+                ).apply { cornerRadius = 60f }
+            }
+            addView(glowBg, FrameLayout.LayoutParams(680, 680, Gravity.CENTER))
+
             val coverCard = FrameLayout(this@MainActivity).apply {
                 background = GradientDrawable().apply {
-                    setColor(Color.rgb(22, 25, 48))
-                    cornerRadius = 42f
-                    setStroke(2, Color.argb(120, 139, 92, 246))
+                    setColor(Color.rgb(20, 23, 46))
+                    cornerRadius = 46f
+                    setStroke(2, Color.argb(150, 167, 139, 250))
                 }
                 setPadding(12, 12, 12, 12)
             }
@@ -359,38 +478,36 @@ override fun onCreate(savedInstanceState: Bundle?) {
                 setImageDrawable(defaultNote)
             }
             coverCard.addView(cover, FrameLayout.LayoutParams(-1, -1))
-            addView(coverCard, FrameLayout.LayoutParams(620, 620, Gravity.CENTER))
+            addView(coverCard, FrameLayout.LayoutParams(640, 640, Gravity.CENTER))
         }
-
         playerScreen.addView(coverWrapper, LinearLayout.LayoutParams(-1, 0, 1f))
-
         val glassCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(22, 22, 22, 24)
+            setPadding(24, 24, 24, 26)
             background = GradientDrawable().apply {
                 setColor(cardGlass)
-                cornerRadius = 36f
-                setStroke(1, Color.argb(90, 160, 170, 255))
+                cornerRadius = 38f
+                setStroke(1, Color.argb(110, 167, 139, 250))
             }
         }
 
         val infoRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(4, 0, 4, 14)
+            setPadding(4, 0, 4, 16)
         }
         val songTextCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         songTitle = TextView(this).apply {
             text = "Выбери песню"
-            textSize = 21f
+            textSize = 22f
             setTextColor(white)
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
         }
         songArtist = TextView(this).apply {
-            text = "SQWAZER MUSIC"
-            textSize = 14f
-            setTextColor(Color.LTGRAY)
+            text = "SQ-Music"
+            textSize = 15f
+            setTextColor(purpleGlow)
             maxLines = 1
             setPadding(0, 4, 0, 0)
         }
@@ -400,10 +517,10 @@ override fun onCreate(savedInstanceState: Bundle?) {
 
         favButton = TextView(this).apply {
             text = "♡"
-            textSize = 26f
+            textSize = 28f
             setTextColor(Color.LTGRAY)
             gravity = Gravity.CENTER
-            setPadding(14, 4, 6, 4)
+            setPadding(16, 4, 6, 4)
             setOnClickListener { toggleFavorite() }
         }
         infoRow.addView(favButton)
@@ -412,7 +529,7 @@ override fun onCreate(savedInstanceState: Bundle?) {
         val progressRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 4, 0, 18)
+            setPadding(0, 4, 0, 20)
         }
         currentTimeText = TextView(this).apply { text = "0:00"; textSize = 12f; setTextColor(Color.LTGRAY) }
         seekBar = SeekBar(this).apply {
@@ -454,14 +571,16 @@ override fun onCreate(savedInstanceState: Bundle?) {
 
         playButton = TextView(this).apply {
             text = "▶"
-            textSize = 24f
+            textSize = 26f
             setTextColor(white)
             gravity = Gravity.CENTER
             typeface = Typeface.DEFAULT_BOLD
-            background = GradientDrawable().apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(purpleActive, Color.rgb(92, 52, 210))
+            ).apply {
                 shape = GradientDrawable.OVAL
-                setColor(purpleActive)
-                setStroke(3, Color.argb(140, 255, 255, 255))
+                setStroke(3, Color.argb(160, 255, 255, 255))
             }
             setOnClickListener { togglePlayPause() }
         }
@@ -476,7 +595,7 @@ override fun onCreate(savedInstanceState: Bundle?) {
 
         controls.addView(shuffleButton)
         controls.addView(prevBtn)
-        controls.addView(playButton, LinearLayout.LayoutParams(128, 128).apply { setMargins(14, 0, 14, 0) })
+        controls.addView(playButton, LinearLayout.LayoutParams(136, 136).apply { setMargins(14, 0, 14, 0) })
         controls.addView(nextBtn)
         controls.addView(repeatButton)
         glassCard.addView(controls)
@@ -490,7 +609,7 @@ override fun onCreate(savedInstanceState: Bundle?) {
         handler.post(updateProgressTask)
         checkPermissionsAndLoad()
     }
-private fun updateFilterTabs() {
+    private fun updateFilterTabs() {
         filterAllBtn.background = rounded(if (!showOnlyFavorites) purpleActive else btnInactive, 16)
         filterFavBtn.background = rounded(if (showOnlyFavorites) purpleActive else btnInactive, 16)
     }
@@ -518,9 +637,7 @@ private fun updateFilterTabs() {
         }
     }
 
-    private fun toggleFavorite() {
-        val song = activeSongs.getOrNull(currentSong) ?: return
-        val uriStr = song.uri.toString()
+    private fun toggleFavoriteByUri(uriStr: String) {
         if (favoriteUris.contains(uriStr)) {
             favoriteUris.remove(uriStr)
         } else {
@@ -528,7 +645,12 @@ private fun updateFilterTabs() {
         }
         prefs.edit().putStringSet("favorites", favoriteUris.toSet()).apply()
         updateFavoriteIcon()
-        if (showOnlyFavorites) renderSongList()
+        renderSongList()
+    }
+
+    private fun toggleFavorite() {
+        val song = activeSongs.getOrNull(currentSong) ?: return
+        toggleFavoriteByUri(song.uri.toString())
     }
 
     private fun updateFavoriteIcon() {
@@ -547,6 +669,10 @@ private fun updateFilterTabs() {
     }
 
     private fun showEqualizerDialog() {
+        if (equalizer == null) {
+            val sessionId = player?.audioSessionId ?: 0
+            if (sessionId != 0) initEqualizer(sessionId)
+        }
         val eq = equalizer
         if (eq == null) {
             AlertDialog.Builder(this)
@@ -647,7 +773,7 @@ private fun updateFilterTabs() {
             }
 
             AlertDialog.Builder(this)
-                .setTitle("🎛 Эквалайзер SQWAZER")
+                .setTitle("🎛 Эквалайзер SQ-Music")
                 .setView(container)
                 .setPositiveButton("ГОТОВО", null)
                 .show()
@@ -695,6 +821,7 @@ private fun updateFilterTabs() {
         currentSong = if (isShuffle) activeSongs.indices.random() else (currentSong + 1) % activeSongs.size
         playSong(currentSong, openPlayer = false)
     }
+
     private fun formatTime(ms: Long): String {
         val totalSeconds = ms / 1000
         val minutes = totalSeconds / 60
@@ -721,6 +848,17 @@ private fun updateFilterTabs() {
         }
     }
 
+    private fun getRoundedBitmap(bitmap: Bitmap, cornerRadiusPx: Float): Bitmap {
+        val output = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rect = RectF(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat())
+        canvas.drawRoundRect(rect, cornerRadiusPx, cornerRadiusPx, paint)
+        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+        canvas.drawBitmap(bitmap, 0f, 0f, paint)
+        return output
+    }
+
     private fun createNoteBitmap(): Bitmap {
         val size = 200
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -729,7 +867,7 @@ private fun updateFilterTabs() {
             color = Color.rgb(65, 55, 125)
             style = Paint.Style.FILL
         }
-        canvas.drawRoundRect(0f, 0f, size.toFloat(), size.toFloat(), 32f, 32f, paint)
+        canvas.drawRoundRect(0f, 0f, size.toFloat(), size.toFloat(), 36f, 36f, paint)
         paint.color = Color.WHITE
         paint.textSize = 104f
         paint.textAlign = Paint.Align.CENTER
@@ -792,6 +930,7 @@ private fun updateFilterTabs() {
                     allSongs.add(SongData(ContentUris.withAppendedId(uri, id), name, artist))
                 }
             }
+            trackCountText.text = "Найдено треков: ${allSongs.size}"
             renderSongList()
         } catch (_: Exception) {}
     }
@@ -800,13 +939,28 @@ private fun updateFilterTabs() {
         list.removeAllViews()
         activeSongs.clear()
 
-        val filtered = if (showOnlyFavorites) allSongs.filter { favoriteUris.contains(it.uri.toString()) } else allSongs
+        var filtered = if (showOnlyFavorites) {
+            allSongs.filter { favoriteUris.contains(it.uri.toString()) }
+        } else {
+            allSongs
+        }
+
+        if (searchQuery.isNotEmpty()) {
+            val q = searchQuery.lowercase()
+            filtered = filtered.filter {
+                it.title.lowercase().contains(q) || it.artist.lowercase().contains(q)
+            }
+        }
         activeSongs.addAll(filtered)
 
         if (activeSongs.isEmpty()) {
             val emptyLabel = TextView(this).apply {
-                text = if (showOnlyFavorites) "В избранном пока пусто.\nНажми ♡ на экране плеера." else "Музыка не найдена"
-                textSize = 14f
+                text = when {
+                    searchQuery.isNotEmpty() -> "Ничего не найдено по запросу «$searchQuery»"
+                    showOnlyFavorites -> "В избранном пока пусто.\nНажми ♡ рядом с песней."
+                    else -> "Музыка не найдена"
+                }
+                textSize = 15f
                 setTextColor(Color.LTGRAY)
                 gravity = Gravity.CENTER
                 setPadding(20, 60, 20, 20)
@@ -816,45 +970,66 @@ private fun updateFilterTabs() {
         }
 
         activeSongs.forEachIndexed { index, song ->
+            val uriStr = song.uri.toString()
+            val isPlayingNow = uriStr == playingUriStr
+
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(14, 12, 16, 12)
-                background = rounded(Color.rgb(34, 38, 68), 18)
+                setPadding(16, 16, 18, 16)
+                background = GradientDrawable().apply {
+                    setColor(if (isPlayingNow) Color.rgb(46, 42, 88) else Color.rgb(30, 34, 64))
+                    cornerRadius = 22f
+                    setStroke(if (isPlayingNow) 2 else 1, if (isPlayingNow) purpleGlow else Color.rgb(75, 85, 140))
+                }
             }
 
             val thumb = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 setImageDrawable(defaultNote)
             }
-            row.addView(thumb, LinearLayout.LayoutParams(68, 68).apply { setMargins(0, 0, 14, 0) })
+            row.addView(thumb, LinearLayout.LayoutParams(96, 96).apply { setMargins(0, 0, 16, 0) })
 
-            val textView = TextView(this).apply {
-                text = "${song.title}\n${song.artist}"
+            val infoCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            val titleView = TextView(this).apply {
+                text = if (isPlayingNow) "▶  ${song.title}" else song.title
+                textSize = 17f
+                setTextColor(if (isPlayingNow) purpleGlow else Color.WHITE)
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
+            }
+            val artistView = TextView(this).apply {
+                text = song.artist
                 textSize = 14f
-                setTextColor(Color.WHITE)
-                maxLines = 2
+                setTextColor(Color.LTGRAY)
+                maxLines = 1
+                setPadding(0, 4, 0, 0)
             }
-            row.addView(textView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            infoCol.addView(titleView)
+            infoCol.addView(artistView)
+            row.addView(infoCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
-            if (favoriteUris.contains(song.uri.toString())) {
-                val heart = TextView(this).apply {
-                    text = "♥"
-                    textSize = 16f
-                    setTextColor(Color.rgb(255, 95, 135))
-                    setPadding(8, 0, 4, 0)
-                }
-                row.addView(heart)
+            val isFav = favoriteUris.contains(uriStr)
+            val heartBtn = TextView(this).apply {
+                text = if (isFav) "♥" else "♡"
+                textSize = 22f
+                setTextColor(if (isFav) Color.rgb(255, 95, 135) else Color.GRAY)
+                setPadding(14, 8, 6, 8)
+                setOnClickListener { toggleFavoriteByUri(uriStr) }
             }
+            row.addView(heartBtn)
 
             list.addView(row, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                setMargins(0, 5, 0, 5)
+                setMargins(0, 7, 0, 7)
             })
 
             Thread {
                 try {
-                    val bmp = loadSongBitmap(song.uri, 120)
-                    if (bmp != null) runOnUiThread { thumb.setImageBitmap(bmp) }
+                    val bmp = loadSongBitmap(song.uri, 160)
+                    if (bmp != null) {
+                        val roundedBmp = getRoundedBitmap(bmp, 28f)
+                        runOnUiThread { thumb.setImageBitmap(roundedBmp) }
+                    }
                 } catch (_: Exception) {}
             }.start()
 
@@ -864,7 +1039,6 @@ private fun updateFilterTabs() {
             }
         }
     }
-
     private fun loadSongBitmap(songUri: Uri, reqSize: Int): Bitmap? {
         return try {
             if (Build.VERSION.SDK_INT >= 29) {
@@ -885,6 +1059,8 @@ private fun updateFilterTabs() {
         val song = activeSongs.getOrNull(index) ?: return
         try {
             currentSong = index
+            playingUriStr = song.uri.toString()
+
             player?.setMediaItem(MediaItem.fromUri(song.uri))
             player?.prepare()
             player?.play()
@@ -896,15 +1072,17 @@ private fun updateFilterTabs() {
             miniPlayer.visibility = View.VISIBLE
 
             seekBar.progress = 0
+            miniProgress.progress = 0
             currentTimeText.text = "0:00"
             updateFavoriteIcon()
+            renderSongList()
 
-            val bmp = loadSongBitmap(song.uri, 620)
+            val bmp = loadSongBitmap(song.uri, 640)
             currentBitmap = bmp ?: defaultNoteBitmap
 
             if (bmp != null) {
-                cover.setImageBitmap(bmp)
-                miniCover.setImageBitmap(bmp)
+                cover.setImageBitmap(getRoundedBitmap(bmp, 48f))
+                miniCover.setImageBitmap(getRoundedBitmap(bmp, 22f))
             } else {
                 cover.setImageDrawable(defaultNote)
                 miniCover.setImageDrawable(defaultNote)
@@ -917,11 +1095,11 @@ private fun updateFilterTabs() {
 
     private fun setupMediaAndNotifications() {
         if (Build.VERSION.SDK_INT >= 26) {
-            val channel = NotificationChannel(CHANNEL_ID, "Воспроизведение музыки", NotificationManager.IMPORTANCE_LOW)
+            val channel = NotificationChannel(CHANNEL_ID, "Воспроизведение SQ-Music", NotificationManager.IMPORTANCE_LOW)
             getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
         }
 
-        mediaSession = MediaSession(this, "SqwazerMusicSession").apply {
+        mediaSession = MediaSession(this, "SqMusicSession").apply {
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() { togglePlayPause() }
                 override fun onPause() { togglePlayPause() }
@@ -1010,5 +1188,4 @@ private fun updateFilterTabs() {
         super.onDestroy()
     }
 }
-
 
