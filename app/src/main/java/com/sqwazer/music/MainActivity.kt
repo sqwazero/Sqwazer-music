@@ -68,7 +68,7 @@ private val songArtists = mutableListOf<String>()
         }
         root.addView(subtitle)
 
-        val cover = ImageView(this).apply {
+         cover = ImageView(this).apply {
     scaleType = ImageView.ScaleType.FIT_CENTER
     setBackgroundColor(Color.rgb(25, 28, 50))
     background = rounded(Color.rgb(25, 28, 50), 30)
@@ -244,75 +244,129 @@ private fun makeButton(textValue: String): TextView {
     }
 
     private fun loadMusic() {
-        list.removeAllViews()
-        songs.clear()
-        songNames.clear()
-    songArtists.clear()
-    songCovers.clear()
+        try {
+            list.removeAllViews()
+            songs.clear()
+            songNames.clear()
+            songArtists.clear()
+            songCovers.clear()
 
-        val uri = if (android.os.Build.VERSION.SDK_INT >= 29) {
-    MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
-} else {
-    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-}
-        val projection = arrayOf(
-    MediaStore.Audio.Media._ID,
-    MediaStore.Audio.Media.TITLE,
-    MediaStore.Audio.Media.ARTIST,
-    MediaStore.Audio.Media.ALBUM_ID
-)
+            val uri = if (android.os.Build.VERSION.SDK_INT >= 29) {
+                MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+            } else {
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            }
 
-        val cursor = contentResolver.query(
-            uri, projection,
-            "${MediaStore.Audio.Media.IS_MUSIC} != 0",
-            null,
-            MediaStore.Audio.Media.TITLE + " ASC"
-        )
+            val projection = arrayOf(
+                MediaStore.Audio.Media._ID,
+                MediaStore.Audio.Media.TITLE,
+                MediaStore.Audio.Media.ARTIST
+            )
 
-        cursor?.use {
-            while (it.moveToNext()) {
-                val id = it.getLong(0)
-                val name = it.getString(1) ?: "Без названия"
-                val artist = it.getString(2) ?: "Неизвестный артист"
+            val cursor = contentResolver.query(
+                uri,
+                projection,
+                "${MediaStore.Audio.Media.IS_MUSIC} != 0",
+                null,
+                MediaStore.Audio.Media.TITLE + " ASC"
+            )
 
-                val songUri =
-                    android.content.ContentUris.withAppendedId(uri, id)
+            cursor?.use {
+                val idCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                val titleCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+                val artistCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
 
-                songs.add(MediaItem.fromUri(songUri))
-                songNames.add(name)
-songArtists.add(artist)
-val albumId = it.getLong(3)
+                while (it.moveToNext()) {
+                    val id = it.getLong(idCol)
+                    val name = it.getString(titleCol) ?: "Без названия"
+                    val artist = it.getString(artistCol) ?: "Неизвестный артист"
 
-val albumCover = android.content.ContentUris.withAppendedId(
-    android.net.Uri.parse("content://media/external/audio/albumart"),
-    albumId
-)
+                    val songUri = android.content.ContentUris.withAppendedId(uri, id)
 
-songCovers.add(albumCover)
+                    songs.add(MediaItem.fromUri(songUri))
+                    songNames.add(name)
+                    songArtists.add(artist)
+                    songCovers.add(songUri)
 
-                val button = TextView(this).apply {
-    text = "$name\n$artist"
-    textSize = 15f
-    setTextColor(Color.WHITE)
-    gravity = Gravity.CENTER_VERTICAL
-    setPadding(18, 8, 18, 8)
-    background = rounded(
-        Color.rgb(38, 42, 72), 18
-    )
-                }
+                    val button = TextView(this).apply {
+                        text = "$name\n$artist"
+                        textSize = 15f
+                        setTextColor(Color.WHITE)
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(18, 8, 18, 8)
+                        background = rounded(
+                            Color.rgb(38, 42, 72), 18
+                        )
+                    }
 
-                val params = LinearLayout.LayoutParams(-1, 65)
-                params.setMargins(0, 4, 0, 4)
-                list.addView(button, params)
+                    val params = LinearLayout.LayoutParams(-1, 65)
+                    params.setMargins(0, 4, 0, 4)
+                    list.addView(button, params)
 
-                val index = songs.size - 1
-                button.setOnClickListener {
-                    currentSong = index
-                    playSong(index)
+                    val index = songs.size - 1
+                    button.setOnClickListener {
+                        currentSong = index
+                        playSong(index)
+                    }
                 }
             }
-        }
 
+            if (songs.isEmpty()) {
+                songTitle.text = "Музыка не найдена"
+            }
+        } catch (e: Exception) {
+            songTitle.text = "Ошибка сканирования"
+        }
+    }
+
+    private fun playSong(index: Int) {
+        if (index !in songs.indices) return
+
+        try {
+            currentSong = index
+            player?.setMediaItem(songs[index])
+            player?.prepare()
+            player?.play()
+
+            songTitle.text = songNames[index]
+            songArtist.text = songArtists[index]
+            cover.setImageDrawable(null)
+
+            val songUri = songCovers.getOrNull(index)
+            if (songUri != null) {
+                try {
+                    if (android.os.Build.VERSION.SDK_INT >= 29) {
+                        val bitmap = contentResolver.loadThumbnail(
+                            songUri,
+                            android.util.Size(500, 500),
+                            null
+                        )
+                        cover.setImageBitmap(bitmap)
+                    } else {
+                        val retriever = android.media.MediaMetadataRetriever()
+                        retriever.setDataSource(this, songUri)
+                        val art = retriever.embeddedPicture
+                        if (art != null) {
+                            val bitmap = BitmapFactory.decodeByteArray(art, 0, art.size)
+                            cover.setImageBitmap(bitmap)
+                        }
+                        retriever.release()
+                    }
+                } catch (e: Exception) {
+                    cover.setImageDrawable(null)
+                }
+            }
+        } catch (e: Exception) {
+            songTitle.text = "Ошибка воспроизведения"
+        }
+    }
+
+    override fun onDestroy() {
+        player?.release()
+        player = null
+        super.onDestroy()
+    }
+}
         if (songs.isEmpty()) {
             songTitle.text = "Музыка не найдена"
         }
