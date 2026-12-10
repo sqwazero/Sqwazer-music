@@ -22,6 +22,8 @@ class MainActivity : Activity() {
     private lateinit var songTitle: TextView
     private lateinit var songArtist: TextView
     private val songs = mutableListOf<MediaItem>()
+    private val songNames = mutableListOf<String>()
+private val songArtists = mutableListOf<String>()
     private var currentSong = 0
 
     private val bg = Color.rgb(12, 16, 34)
@@ -188,19 +190,27 @@ class MainActivity : Activity() {
             setStroke(1, Color.rgb(90, 100, 160))
         }
 
-    private fun makeButton(textValue: String): Button {
-        return Button(this).apply {
-            text = textValue
-            textSize = 20f
-            setTextColor(white)
-            background = rounded(purple, 22)
-            val p = LinearLayout.LayoutParams(
-                -2, 55
-            )
-            p.setMargins(6, 14, 6, 14)
-            layoutParams = p
-        }
+    
+private fun makeButton(textValue: String): TextView {
+    return TextView(this).apply {
+        text = textValue
+        textSize = 19f
+        setTextColor(Color.WHITE)
+        gravity = Gravity.CENTER
+        typeface = Typeface.DEFAULT_BOLD
+        background = rounded(
+            Color.rgb(115, 75, 220), 22
+        )
+        setPadding(20, 12, 20, 12)
+
+        val p = LinearLayout.LayoutParams(
+            -2, 55
+        )
+        p.setMargins(6, 14, 6, 14)
+        layoutParams = p
     }
+}
+
 
     private fun checkPermission() {
         val permission =
@@ -223,6 +233,8 @@ class MainActivity : Activity() {
     private fun loadMusic() {
         list.removeAllViews()
         songs.clear()
+        songNames.clear()
+    songArtists.clear()
 
         val uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         val projection = arrayOf(
@@ -248,15 +260,18 @@ class MainActivity : Activity() {
                     android.content.ContentUris.withAppendedId(uri, id)
 
                 songs.add(MediaItem.fromUri(songUri))
+                songNames.add(name)
+songArtists.add(artist)
 
-                val button = Button(this).apply {
-                    text = "$name\n$artist"
-                    textSize = 14f
-                    setTextColor(white)
-                    gravity = Gravity.CENTER_VERTICAL
-                    background = rounded(
-                        Color.rgb(38, 42, 72), 18
-                    )
+                val button = TextView(this).apply {
+    text = "$name\n$artist"
+    textSize = 15f
+    setTextColor(Color.WHITE)
+    gravity = Gravity.CENTER_VERTICAL
+    setPadding(18, 8, 18, 8)
+    background = rounded(
+        Color.rgb(38, 42, 72), 18
+    )
                 }
 
                 val params = LinearLayout.LayoutParams(-1, 65)
@@ -284,9 +299,8 @@ class MainActivity : Activity() {
         player?.prepare()
         player?.play()
 
-        songTitle.text = "Трек ${index + 1}"
-        songArtist.text = "SQWAZER MUSIC"
-    }
+        songTitle.text = songNames[index]
+songArtist.text = songArtists[index]
 
     override fun onDestroy() {
         player?.release()
