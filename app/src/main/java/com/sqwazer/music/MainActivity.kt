@@ -40,7 +40,10 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.util.Size
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -63,8 +66,7 @@ import java.net.URL
 import java.net.URLEncoder
 
 class MainActivity : Activity() {
-
-    private var player: ExoPlayer? = null
+        private var player: ExoPlayer? = null
     private var equalizer: Equalizer? = null
     private lateinit var prefs: SharedPreferences
     private lateinit var audioManager: AudioManager
@@ -152,6 +154,66 @@ class MainActivity : Activity() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
+    private fun View.attachSpringClick(scaleDown: Float = 0.94f, action: () -> Unit) {
+        setOnTouchListener { v, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.animate().cancel()
+                    v.animate()
+                        .scaleX(scaleDown)
+                        .scaleY(scaleDown)
+                        .setDuration(90)
+                        .setInterpolator(DecelerateInterpolator())
+                        .start()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.animate().cancel()
+                    v.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(180)
+                        .setInterpolator(OvershootInterpolator(1.6f))
+                        .start()
+                }
+            }
+            false
+        }
+        setOnClickListener { action() }
+    }
+
+    private fun animateTextSmooth(tv: TextView, newText: String) {
+        if (tv.text.toString() == newText) return
+        tv.animate().cancel()
+        tv.animate()
+            .alpha(0f)
+            .setDuration(110)
+            .withEndAction {
+                tv.text = newText
+                tv.animate().alpha(1f).setDuration(160).start()
+            }
+            .start()
+    }
+
+    private fun animateCoverSwap(iv: ImageView, applyImage: () -> Unit) {
+        iv.animate().cancel()
+        iv.animate()
+            .alpha(0.35f)
+            .scaleX(0.92f)
+            .scaleY(0.92f)
+            .setDuration(130)
+            .withEndAction {
+                applyImage()
+                iv.animate()
+                    .alpha(1f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(220)
+                    .setInterpolator(DecelerateInterpolator())
+                    .start()
+            }
+            .start()
+    }
+
     data class SongData(
         val uri: Uri,
         val title: String,
@@ -189,6 +251,8 @@ class MainActivity : Activity() {
             handler.postDelayed(this, 400)
         }
     }
+
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -226,6 +290,13 @@ class MainActivity : Activity() {
                     val icon = if (isPlaying) "Ⅱ" else "▶"
                     playButton.text = icon
                     miniPlayButton.text = icon
+                    val targetScale = if (isPlaying) 1.0f else 0.94f
+                    coverCard.animate()
+                        .scaleX(targetScale)
+                        .scaleY(targetScale)
+                        .setDuration(260)
+                        .setInterpolator(DecelerateInterpolator())
+                        .start()
                     updateNotification()
                 }
             })
@@ -317,10 +388,11 @@ class MainActivity : Activity() {
                 shape = GradientDrawable.OVAL
                 setStroke(dp(2), neonViolet)
             }
-            setOnClickListener { showSettingsDialog() }
+            attachSpringClick(0.90f) { showSettingsDialog() }
         }
         topBar.addView(menuBtn, LinearLayout.LayoutParams(dp(48), dp(48)))
         listScreen.addView(topBar)
+
 
         searchBox = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -351,7 +423,7 @@ class MainActivity : Activity() {
             setTextColor(neonViolet)
             gravity = Gravity.CENTER
             visibility = View.GONE
-            setOnClickListener { searchInput.setText("") }
+            attachSpringClick(0.88f) { searchInput.setText("") }
         }
         searchBox.addView(clearSearchBtn, LinearLayout.LayoutParams(dp(42), dp(42)))
         listScreen.addView(searchBox, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -362,13 +434,23 @@ class MainActivity : Activity() {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 searchQuery = s?.toString()?.trim() ?: ""
-                clearSearchBtn.visibility = if (searchQuery.isEmpty()) View.GONE else View.VISIBLE
+                if (searchQuery.isEmpty() && clearSearchBtn.visibility == View.VISIBLE) {
+                    clearSearchBtn.animate().alpha(0f).scaleX(0.7f).scaleY(0.7f).setDuration(140)
+                        .withEndAction { clearSearchBtn.visibility = View.GONE }.start()
+                } else if (searchQuery.isNotEmpty() && clearSearchBtn.visibility != View.VISIBLE) {
+                    clearSearchBtn.alpha = 0f
+                    clearSearchBtn.scaleX = 0.7f
+                    clearSearchBtn.scaleY = 0.7f
+                    clearSearchBtn.visibility = View.VISIBLE
+                    clearSearchBtn.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(160).start()
+                }
+
                 if (currentTab == 2) {
                     onlineSearchRunnable?.let { handler.removeCallbacks(it) }
                     onlineSearchRunnable = Runnable { fetchOnlineTracks(searchQuery) }
                     handler.postDelayed(onlineSearchRunnable!!, 500)
                 } else {
-                    renderSongList()
+                    renderSongList(animated = false)
                 }
             }
             override fun afterTextChanged(s: Editable?) {}
@@ -386,10 +468,12 @@ class MainActivity : Activity() {
             typeface = Typeface.DEFAULT_BOLD
             background = neonPill(neonPurple, dp(16), neonViolet, dp(2))
             setPadding(0, dp(14), 0, dp(14))
-            setOnClickListener {
-                currentTab = 0
-                updateFilterTabs()
-                renderSongList()
+            attachSpringClick(0.95f) {
+                if (currentTab != 0) {
+                    currentTab = 0
+                    updateFilterTabs()
+                    renderSongList(animated = true)
+                }
             }
         }
         filterFavBtn = TextView(this).apply {
@@ -400,10 +484,12 @@ class MainActivity : Activity() {
             typeface = Typeface.DEFAULT_BOLD
             background = neonPill(btnDark, dp(16), neonPurple, dp(1))
             setPadding(0, dp(14), 0, dp(14))
-            setOnClickListener {
-                currentTab = 1
-                updateFilterTabs()
-                renderSongList()
+            attachSpringClick(0.95f) {
+                if (currentTab != 1) {
+                    currentTab = 1
+                    updateFilterTabs()
+                    renderSongList(animated = true)
+                }
             }
         }
         filterOnlineBtn = TextView(this).apply {
@@ -414,13 +500,15 @@ class MainActivity : Activity() {
             typeface = Typeface.DEFAULT_BOLD
             background = neonPill(btnDark, dp(16), neonPurple, dp(1))
             setPadding(0, dp(14), 0, dp(14))
-            setOnClickListener {
-                currentTab = 2
-                updateFilterTabs()
-                if (onlineSongs.isEmpty() || searchQuery.isNotEmpty()) {
-                    fetchOnlineTracks(searchQuery)
-                } else {
-                    renderSongList()
+            attachSpringClick(0.95f) {
+                if (currentTab != 2) {
+                    currentTab = 2
+                    updateFilterTabs()
+                    if (onlineSongs.isEmpty() || searchQuery.isNotEmpty()) {
+                        fetchOnlineTracks(searchQuery)
+                    } else {
+                        renderSongList(animated = true)
+                    }
                 }
             }
         }
@@ -428,7 +516,6 @@ class MainActivity : Activity() {
         filterRow.addView(filterFavBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
         filterRow.addView(filterOnlineBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(4), 0, 0, 0) })
         listScreen.addView(filterRow)
-
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this)
         scroll.addView(list)
@@ -438,7 +525,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             background = neonPill(darkPill, dp(22), neonViolet, dp(2))
             visibility = View.GONE
-            setOnClickListener { openFullPlayer() }
+            attachSpringClick(0.97f) { openFullPlayer() }
         }
 
         miniProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -490,7 +577,7 @@ class MainActivity : Activity() {
                 shape = GradientDrawable.OVAL
                 setStroke(dp(2), white)
             }
-            setOnClickListener { togglePlayPause() }
+            attachSpringClick(0.88f) { togglePlayPause() }
         }
         miniContent.addView(miniPlayButton, LinearLayout.LayoutParams(dp(56), dp(56)).apply { setMargins(dp(10), 0, 0, 0) })
         miniPlayer.addView(miniContent)
@@ -521,7 +608,7 @@ class MainActivity : Activity() {
                 setColor(btnDark)
                 setStroke(dp(2), neonPurple)
             }
-            setOnClickListener { closeFullPlayer() }
+            attachSpringClick(0.88f) { closeFullPlayer() }
         }
         nowPlayingLabel = TextView(this).apply {
             text = "СЕЙЧАС ИГРАЕТ"
@@ -542,14 +629,13 @@ class MainActivity : Activity() {
                 setColor(btnDark)
                 setStroke(dp(2), neonPurple)
             }
-            setOnClickListener { showEqualizerDialog() }
+            attachSpringClick(0.88f) { showEqualizerDialog() }
         }
 
         playerTopBar.addView(backBtn, LinearLayout.LayoutParams(dp(48), dp(48)))
         playerTopBar.addView(nowPlayingLabel, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         playerTopBar.addView(eqBtn, LinearLayout.LayoutParams(dp(48), dp(48)))
         playerScreen.addView(playerTopBar, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT))
-
         val coverWrapper = FrameLayout(this).apply {
             outerGlow = View(this@MainActivity).apply {
                 background = GradientDrawable(
@@ -613,7 +699,6 @@ class MainActivity : Activity() {
             setMargins(0, dp(4), 0, dp(10))
         })
 
-
         seekBar = SeekBar(this).apply {
             progressDrawable?.setColorFilter(neonPurple, PorterDuff.Mode.SRC_IN)
             thumb?.setColorFilter(neonViolet, PorterDuff.Mode.SRC_IN)
@@ -661,14 +746,14 @@ class MainActivity : Activity() {
 
         shuffleButton = makeSquareBtn("⇄", false).apply {
             textSize = 21f
-            setOnClickListener {
+            attachSpringClick(0.88f) {
                 isShuffle = !isShuffle
                 updateModeButtons()
             }
         }
         val prevBtn = makeSquareBtn("⏮", true).apply {
             textSize = 24f
-            setOnClickListener { playPrevious() }
+            attachSpringClick(0.88f) { playPrevious() }
         }
 
         playButton = TextView(this).apply {
@@ -684,16 +769,16 @@ class MainActivity : Activity() {
                 shape = GradientDrawable.OVAL
                 setStroke(dp(3), white)
             }
-            setOnClickListener { togglePlayPause() }
+            attachSpringClick(0.88f) { togglePlayPause() }
         }
 
         val nextBtn = makeSquareBtn("⏭", true).apply {
             textSize = 24f
-            setOnClickListener { playNext() }
+            attachSpringClick(0.88f) { playNext() }
         }
         repeatButton = makeSquareBtn("↻", false).apply {
             textSize = 21f
-            setOnClickListener {
+            attachSpringClick(0.88f) {
                 repeatMode = (repeatMode + 1) % 3
                 updateModeButtons()
             }
@@ -725,7 +810,7 @@ class MainActivity : Activity() {
             setTextColor(neonViolet)
             gravity = Gravity.CENTER
             setPadding(0, dp(6), 0, dp(6))
-            setOnClickListener { toggleFavorite() }
+            attachSpringClick(0.85f) { toggleFavorite() }
         }
         listShortcutBtn = TextView(this).apply {
             text = "≡+"
@@ -733,7 +818,7 @@ class MainActivity : Activity() {
             setTextColor(white)
             gravity = Gravity.CENTER
             setPadding(0, dp(6), 0, dp(6))
-            setOnClickListener { closeFullPlayer() }
+            attachSpringClick(0.88f) { closeFullPlayer() }
         }
         eqShortcutBtn = TextView(this).apply {
             text = "🎛"
@@ -741,7 +826,7 @@ class MainActivity : Activity() {
             setTextColor(white)
             gravity = Gravity.CENTER
             setPadding(0, dp(6), 0, dp(6))
-            setOnClickListener { showEqualizerDialog() }
+            attachSpringClick(0.88f) { showEqualizerDialog() }
         }
 
         actionCapsule.addView(favButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -788,6 +873,7 @@ class MainActivity : Activity() {
         handler.post(updateProgressTask)
         checkPermissionsAndLoad()
     }
+
     private fun showSettingsDialog() {
         var dialog: AlertDialog? = null
         val container = LinearLayout(this).apply {
@@ -825,7 +911,7 @@ class MainActivity : Activity() {
                     neonPill(btnDark, dp(18), neonPurple, dp(1))
                 }
                 setPadding(dp(16), dp(16), dp(16), dp(16))
-                setOnClickListener {
+                attachSpringClick(0.95f) {
                     dialog?.dismiss()
                     onClick()
                 }
@@ -877,15 +963,20 @@ class MainActivity : Activity() {
 
                     val dominantColor = extractDominantColor(finalBmp)
                     runOnUiThread {
+                        bgImageView.alpha = 0f
+                        bgDimOverlay.alpha = 0f
                         bgImageView.setImageBitmap(finalBmp)
                         bgImageView.visibility = View.VISIBLE
                         bgDimOverlay.visibility = View.VISIBLE
+                        bgImageView.animate().alpha(1f).setDuration(350).start()
+                        bgDimOverlay.animate().alpha(1f).setDuration(350).start()
                         applyThemeFromColor(dominantColor, save = true)
                     }
                 } catch (_: Exception) {}
             }.start()
         }
     }
+
     private fun extractDominantColor(bmp: Bitmap): Int {
         val small = Bitmap.createScaledBitmap(bmp, 40, 40, true)
         val buckets = mutableMapOf<Int, Int>()
@@ -915,7 +1006,6 @@ class MainActivity : Activity() {
         }
         return buckets.maxByOrNull { it.value }?.key ?: bestFallback
     }
-
     private fun applyThemeFromColor(baseColor: Int, save: Boolean) {
         val hsv = FloatArray(3)
         Color.colorToHSV(baseColor, hsv)
@@ -986,6 +1076,7 @@ class MainActivity : Activity() {
         }
         refreshUiColors()
     }
+
     private fun refreshUiColors() {
         window.statusBarColor = bgDeep
         window.navigationBarColor = bgDeep
@@ -1092,9 +1183,8 @@ class MainActivity : Activity() {
 
         updateModeButtons()
         updateFavoriteIcon()
-        renderSongList()
+        renderSongList(animated = false)
     }
-
     private fun loadFavoritesFromPrefs() {
         savedFavorites.clear()
         val jsonStr = prefs.getString("saved_favorites_json", "[]") ?: "[]"
@@ -1145,7 +1235,7 @@ class MainActivity : Activity() {
         }
         saveFavoritesToPrefs()
         updateFavoriteIcon()
-        renderSongList()
+        renderSongList(animated = false)
     }
 
     private fun toggleFavorite() {
@@ -1161,9 +1251,13 @@ class MainActivity : Activity() {
     }
 
     private fun updateFilterTabs() {
-        filterAllBtn.background = if (currentTab == 0) neonPill(neonPurple, dp(16), neonViolet, dp(2)) else neonPill(btnDark, dp(16), neonPurple, dp(1))
-        filterFavBtn.background = if (currentTab == 1) neonPill(neonPurple, dp(16), neonViolet, dp(2)) else neonPill(btnDark, dp(16), neonPurple, dp(1))
-        filterOnlineBtn.background = if (currentTab == 2) neonPill(neonPurple, dp(16), neonViolet, dp(2)) else neonPill(btnDark, dp(16), neonPurple, dp(1))
+        val tabs = listOf(filterAllBtn, filterFavBtn, filterOnlineBtn)
+        tabs.forEachIndexed { index, btn ->
+            val isSelected = currentTab == index
+            btn.background = if (isSelected) neonPill(neonPurple, dp(16), neonViolet, dp(2)) else neonPill(btnDark, dp(16), neonPurple, dp(1))
+            val targetScale = if (isSelected) 1.02f else 0.98f
+            btn.animate().scaleX(targetScale).scaleY(targetScale).setDuration(180).start()
+        }
     }
 
     private fun updateModeButtons() {
@@ -1247,7 +1341,7 @@ class MainActivity : Activity() {
                     typeface = Typeface.DEFAULT_BOLD
                     background = neonPill(neonPurple, dp(12), neonViolet, dp(1))
                     setPadding(dp(4), dp(10), dp(4), dp(10))
-                    setOnClickListener {
+                    attachSpringClick(0.92f) {
                         val curve = presetCurves[pIdx]
                         for (i in 0 until minOf(numBands, curve.size)) {
                             val target = curve[i].coerceIn(minLevel.toInt(), maxLevel.toInt()).toShort()
@@ -1311,20 +1405,80 @@ class MainActivity : Activity() {
 
     private fun openFullPlayer() {
         volumeBar.progress = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-        listScreen.visibility = View.GONE
+        if (playerScreen.visibility == View.VISIBLE) return
+
+        val screenH = rootContainer.height.takeIf { it > 0 }?.toFloat()
+            ?: resources.displayMetrics.heightPixels.toFloat()
+
+        playerScreen.animate().cancel()
+        listScreen.animate().cancel()
+
+        playerScreen.alpha = 0f
+        playerScreen.translationY = screenH * 0.24f
         playerScreen.visibility = View.VISIBLE
+
+        playerScreen.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(330)
+            .setInterpolator(DecelerateInterpolator(1.6f))
+            .start()
+
+        listScreen.animate()
+            .alpha(0f)
+            .scaleX(0.95f)
+            .scaleY(0.95f)
+            .setDuration(240)
+            .withEndAction {
+                if (playerScreen.visibility == View.VISIBLE) {
+                    listScreen.visibility = View.GONE
+                    listScreen.alpha = 1f
+                    listScreen.scaleX = 1f
+                    listScreen.scaleY = 1f
+                }
+            }
+            .start()
     }
 
     private fun closeFullPlayer() {
-        playerScreen.visibility = View.GONE
+        if (playerScreen.visibility != View.VISIBLE) return
+
+        val screenH = rootContainer.height.takeIf { it > 0 }?.toFloat()
+            ?: resources.displayMetrics.heightPixels.toFloat()
+
+        playerScreen.animate().cancel()
+        listScreen.animate().cancel()
+
         listScreen.visibility = View.VISIBLE
+        listScreen.alpha = 0f
+        listScreen.scaleX = 0.96f
+        listScreen.scaleY = 0.96f
+
+        listScreen.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(290)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+
+        playerScreen.animate()
+            .alpha(0f)
+            .translationY(screenH * 0.24f)
+            .setDuration(240)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction {
+                playerScreen.visibility = View.GONE
+                playerScreen.alpha = 1f
+                playerScreen.translationY = 0f
+            }
+            .start()
     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (playerScreen.visibility == View.VISIBLE) closeFullPlayer() else super.onBackPressed()
     }
-
     private fun togglePlayPause() {
         player?.let {
             if (it.isPlaying) it.pause()
@@ -1400,7 +1554,6 @@ class MainActivity : Activity() {
         canvas.drawText("♫", size / 2f, size / 2f + 36f, paint)
         return bmp
     }
-
     private fun checkPermissionsAndLoad() {
         val needed = mutableListOf<String>()
         val audioPerm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
@@ -1457,13 +1610,13 @@ class MainActivity : Activity() {
                 }
             }
             if (currentTab == 0) trackCountText.text = "Найдено треков: ${localSongs.size}"
-            renderSongList()
+            renderSongList(animated = true)
         } catch (_: Exception) {}
     }
 
     private fun fetchOnlineTracks(query: String) {
         isOnlineLoading = true
-        if (currentTab == 2) renderSongList()
+        if (currentTab == 2) renderSongList(animated = false)
 
         Thread {
             val loadedList = mutableListOf<SongData>()
@@ -1508,12 +1661,13 @@ class MainActivity : Activity() {
                 isOnlineLoading = false
                 onlineSongs.clear()
                 onlineSongs.addAll(loadedList)
-                if (currentTab == 2) renderSongList()
+                if (currentTab == 2) renderSongList(animated = true)
             }
         }.start()
     }
 
-    private fun renderSongList() {
+
+    private fun renderSongList(animated: Boolean = false) {
         list.removeAllViews()
         activeSongs.clear()
 
@@ -1622,9 +1776,21 @@ class MainActivity : Activity() {
                     setColor(btnDark)
                     setStroke(dp(1), if (isFav) Color.rgb(255, 85, 145) else neonPurple)
                 }
-                setOnClickListener { toggleFavoriteSong(song) }
+                attachSpringClick(0.85f) { toggleFavoriteSong(song) }
             }
             row.addView(heartBtn, LinearLayout.LayoutParams(dp(46), dp(46)).apply { setMargins(dp(8), 0, 0, 0) })
+
+            if (animated && index < 12) {
+                row.alpha = 0f
+                row.translationY = dp(14).toFloat()
+                row.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setStartDelay((index * 24L).coerceAtMost(240L))
+                    .setDuration(230)
+                    .setInterpolator(DecelerateInterpolator())
+                    .start()
+            }
 
             list.addView(row, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 setMargins(0, dp(5), 0, dp(5))
@@ -1635,12 +1801,16 @@ class MainActivity : Activity() {
                     val bmp = loadSongBitmap(song, 160)
                     if (bmp != null) {
                         val roundedBmp = getRoundedBitmap(bmp, dp(14).toFloat())
-                        runOnUiThread { thumb.setImageBitmap(roundedBmp) }
+                        runOnUiThread {
+                            thumb.alpha = 0f
+                            thumb.setImageBitmap(roundedBmp)
+                            thumb.animate().alpha(1f).setDuration(200).start()
+                        }
                     }
                 } catch (_: Exception) {}
             }.start()
 
-            row.setOnClickListener {
+            row.attachSpringClick(0.97f) {
                 currentSong = index
                 playSong(index, openPlayer = true)
             }
@@ -1679,17 +1849,28 @@ class MainActivity : Activity() {
             player?.prepare()
             player?.play()
 
-            songTitle.text = song.title
-            songArtist.text = song.artist
-            miniTitle.text = song.title
-            miniArtist.text = song.artist
-            miniPlayer.visibility = View.VISIBLE
+            animateTextSmooth(songTitle, song.title)
+            animateTextSmooth(songArtist, song.artist)
+            animateTextSmooth(miniTitle, song.title)
+            animateTextSmooth(miniArtist, song.artist)
+
+            if (miniPlayer.visibility != View.VISIBLE) {
+                miniPlayer.alpha = 0f
+                miniPlayer.translationY = dp(40).toFloat()
+                miniPlayer.visibility = View.VISIBLE
+                miniPlayer.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(300)
+                    .setInterpolator(DecelerateInterpolator(1.5f))
+                    .start()
+            }
 
             seekBar.progress = 0
             miniProgress.progress = 0
             currentTimeText.text = "0:00"
             updateFavoriteIcon()
-            renderSongList()
+            renderSongList(animated = false)
 
             cover.setImageDrawable(defaultNote)
             miniCover.setImageDrawable(defaultNote)
@@ -1703,8 +1884,8 @@ class MainActivity : Activity() {
                     val miniRounded = getRoundedBitmap(bmp, dp(12).toFloat())
                     runOnUiThread {
                         if (playingUriStr == song.uri.toString()) {
-                            cover.setImageBitmap(bigRounded)
-                            miniCover.setImageBitmap(miniRounded)
+                            animateCoverSwap(cover) { cover.setImageBitmap(bigRounded) }
+                            animateCoverSwap(miniCover) { miniCover.setImageBitmap(miniRounded) }
                             updateNotification()
                         }
                     }
