@@ -538,6 +538,8 @@ class MainActivity : Activity() {
         setupMediaAndNotifications()
 
         player = ExoPlayer.Builder(this).build().apply {
+            setAudioAttributes(androidx.media3.common.AudioAttributes.Builder().setUsage(androidx.media3.common.C.USAGE_MEDIA).setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
+            setHandleAudioBecomingNoisy(true)
             addListener(object : Player.Listener {
                 override fun onAudioSessionIdChanged(audioSessionId: Int) {
                     initEqualizer(audioSessionId)
@@ -1493,6 +1495,29 @@ playerScreen = FrameLayout(this).apply {
             .show()
     }
 
+    private var sleepDeadline = 0L
+    private val sleepTask = Runnable {
+        sleepDeadline = 0L
+        fadeRunnable?.let { handler.removeCallbacks(it) }
+        player?.pause()
+        player?.volume = 1f
+        Toast.makeText(this, "Таймер сна: музыка остановлена", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showSleepTimer() {
+        val minutes = intArrayOf(0, 15, 30, 45, 60, 90)
+        val remaining = ((sleepDeadline - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L) + 59999L) / 60000L
+        AlertDialog.Builder(this)
+            .setTitle(if (remaining > 0) "Таймер сна: осталось $remaining мин." else "Таймер сна")
+            .setItems(arrayOf("Выключить", "15 минут", "30 минут", "45 минут", "60 минут", "90 минут")) { _, index ->
+                handler.removeCallbacks(sleepTask)
+                val delay = minutes[index] * 60000L
+                sleepDeadline = if (delay == 0L) 0L else android.os.SystemClock.elapsedRealtime() + delay
+                if (delay > 0L) handler.postDelayed(sleepTask, delay)
+                Toast.makeText(this, if (delay == 0L) "Таймер выключен" else "Таймер: ${minutes[index]} мин.", Toast.LENGTH_SHORT).show()
+            }.show()
+    }
+
     private fun showSettingsDialog() {
         var dialog: AlertDialog? = null
         val container = LinearLayout(this).apply {
@@ -1554,6 +1579,8 @@ playerScreen = FrameLayout(this).apply {
         container.addView(scanOpt, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, dp(10)) })
         container.addView(bgOpt, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, dp(10)) })
         container.addView(resetOpt, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        container.addView(makeMenuOption("◷  Таймер сна", false) { showSleepTimer() }, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(10), 0, 0) })
 
         dialog = AlertDialog.Builder(this)
             .setView(container)
@@ -2780,6 +2807,8 @@ playerScreen = FrameLayout(this).apply {
 
     override fun onDestroy() {
         handler.removeCallbacks(updateProgressTask)
+        handler.removeCallbacks(sleepTask)
+        onlineSearchRunnable?.let { handler.removeCallbacks(it) }
         fadeRunnable?.let { handler.removeCallbacks(it) }
         try { unregisterReceiver(actionReceiver) } catch (_: Exception) {}
         getSystemService(NotificationManager::class.java)?.cancel(NOTIF_ID)
