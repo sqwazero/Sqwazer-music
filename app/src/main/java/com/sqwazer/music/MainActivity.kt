@@ -543,6 +543,10 @@ class MainActivity : Activity() {
                     initEqualizer(audioSessionId)
                 }
 
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    Toast.makeText(this@MainActivity, "Не удалось воспроизвести трек", Toast.LENGTH_SHORT).show()
+                }
+
                 override fun onPlaybackStateChanged(state: Int) {
                     if (state == Player.STATE_ENDED) {
                         if (repeatMode == 2) {
@@ -703,7 +707,7 @@ class MainActivity : Activity() {
             setPadding(0, 0, dp(8), 0)
         })
         searchInput = EditText(this).apply {
-            hint = "Поиск музыки на Hitmo и в медиатеке..."
+            hint = "Поиск музыки..."
             setHintTextColor(Color.rgb(150, 145, 180))
             setTextColor(white)
             textSize = 15f
@@ -1251,7 +1255,7 @@ playerScreen = FrameLayout(this).apply {
                 closeDrawer()
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("Sq Music")
-                    .setMessage("Музыкальный плеер с винил-визуализатором, онлайн-поиском Hitmo, скачиванием, плейлистами и виджетом.")
+                    .setMessage("Музыкальный плеер с винил-визуализатором, онлайн-поиском фрагментов, плейлистами и виджетом.")
                     .setPositiveButton("ОК", null)
                     .show()
             }
@@ -2261,50 +2265,26 @@ playerScreen = FrameLayout(this).apply {
         onlineError = null
         isOnlineLoading = true
         if (currentSection == 1) renderSongList(animated = false)
-
         Thread {
             val loadedList = mutableListOf<SongData>()
             var failure: String? = null
             try {
-                val encoded = URLEncoder.encode(query.trim(), "UTF-8")
-                val apiUrl = if (encoded.isEmpty()) {
-                    "https://bakha.me"
-                } else {
-                    "https://bakha.me"
+                val term = URLEncoder.encode(query.trim().ifEmpty { "music" }, "UTF-8")
+                val conn = (URL("https://itunes.apple.com/search?entity=song&limit=50&term=$term").openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 10000
+                    readTimeout = 10000
                 }
-
-                val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 9000
-                    readTimeout = 9000
-                    requestMethod = "GET"
-                    setRequestProperty("User-Agent", "Mozilla/5.0")
-                }
-
-                if (conn.responseCode == 200) {
-                    val responseText = conn.inputStream.bufferedReader().use { it.readText() }
-                    val songsArr = JSONObject(responseText).optJSONArray("songs") ?: JSONArray()
-                    for (i in 0 until songsArr.length()) {
-                        val item = songsArr.getJSONObject(i)
-                        val title = item.optString("title", "Без названия")
-                        val artist = item.optString("artist", "Неизвестный артист")
-                        val streamLink = item.optString("download", "")
-                        val coverLink = item.optString("cover", "").ifEmpty { null }
-
-                        if (streamLink.isNotEmpty()) {
-                            loadedList.add(
-                                SongData(
-                                    uri = Uri.parse(streamLink),
-                                    title = title,
-                                    artist = artist,
-                                    isOnline = true,
-                                    artworkUrl = coverLink
-                                )
-                            )
-                        }
+                try {
+                    if (conn.responseCode != 200) error("HTTP " + conn.responseCode)
+                    val results = JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optJSONArray("results") ?: JSONArray()
+                    for (i in 0 until results.length()) {
+                        val item = results.getJSONObject(i)
+                        val stream = item.optString("previewUrl")
+                        if (!stream.startsWith("https://")) continue
+                        loadedList.add(SongData(Uri.parse(stream), item.optString("trackName") + " (фрагмент)", item.optString("artistName"), true, item.optString("artworkUrl100").ifEmpty { null }))
                     }
-                }
-            } catch (_: Exception) { failure = "Источник музыки недоступен. Попробуйте позже." }
-
+                } finally { conn.disconnect() }
+            } catch (_: Exception) { failure = "Онлайн-каталог недоступен. Попробуйте позже." }
             runOnUiThread {
                 if (generation != searchGeneration || isDestroyed) return@runOnUiThread
                 onlineError = failure
@@ -2436,10 +2416,10 @@ playerScreen = FrameLayout(this).apply {
         } else {
             activeSongs.clear()
             if (currentSection == 1 && isOnlineLoading) {
-                libraryTitleText.text = "Онлайн (Hitmo)"
-                trackCountText.text = "Загрузка с Hitmo..."
+                libraryTitleText.text = "Онлайн · фрагменты"
+                trackCountText.text = "Загрузка каталога..."
                 list.addView(TextView(this).apply {
-                    text = "⏳ Загружаем треки с Hitmo..."
+                    text = "⏳ Загружаем фрагменты..."
                     textSize = 15f
                     setTextColor(neonViolet)
                     gravity = Gravity.CENTER
@@ -2483,7 +2463,7 @@ playerScreen = FrameLayout(this).apply {
 
         val sectionName = when (currentSection) {
             0 -> "Моя музыка"
-            1 -> "Онлайн (Hitmo)"
+            1 -> "Онлайн · фрагменты"
             2 -> "Избранное"
             3 -> "Недавние"
             4 -> "Очередь"
@@ -2543,7 +2523,7 @@ playerScreen = FrameLayout(this).apply {
             })
             row.addView(infoCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
-            if (song.isOnline) {
+            if (song.isOnline && !song.title.endsWith(" (фрагмент)")) {
                 val dlBtn = TextView(this).apply {
                     text = "⬇"
                     textSize = 18f
