@@ -387,6 +387,9 @@ class MainActivity : Activity() {
     private val savedFavorites = mutableListOf<SongData>()
     private val recentSongs = mutableListOf<SongData>()
     private val activeSongs = mutableListOf<SongData>()
+    private var playbackQueue: List<SongData> = emptyList()
+    private var searchGeneration = 0
+    private var onlineError: String? = null
 
     private val playlists = mutableListOf<PlaylistData>()
     private val bookmarks = mutableListOf<BookmarkData>()
@@ -1464,7 +1467,7 @@ playerScreen = FrameLayout(this).apply {
     }
 
     private fun addCurrentBookmark() {
-        val song = activeSongs.getOrNull(currentSong) ?: return
+        val song = playbackQueue.getOrNull(currentSong) ?: return
         val pos = player?.currentPosition ?: 0L
         bookmarks.add(
             0,
@@ -1838,12 +1841,12 @@ playerScreen = FrameLayout(this).apply {
     }
 
     private fun toggleFavorite() {
-        val song = activeSongs.getOrNull(currentSong) ?: return
+        val song = playbackQueue.getOrNull(currentSong) ?: return
         toggleFavoriteSong(song)
     }
 
     private fun updateFavoriteIcon() {
-        val song = activeSongs.getOrNull(currentSong)
+        val song = playbackQueue.getOrNull(currentSong)
         val isFav = song != null && isSongFavorite(song)
         favButton.text = if (isFav) "♥" else "♡"
         favButton.setTextColor(if (isFav) neonPink else white)
@@ -2056,9 +2059,9 @@ playerScreen = FrameLayout(this).apply {
                 p.pause()
                 p.volume = 1f
             }
-        } else if (activeSongs.isNotEmpty()) {
+        } else if (playbackQueue.isNotEmpty() || activeSongs.isNotEmpty()) {
             if (p.playbackState == Player.STATE_IDLE) {
-                playSong(currentSong, openPlayer = false)
+                playSong(if (playbackQueue.isEmpty()) 0 else currentSong, openPlayer = false, keepQueue = playbackQueue.isNotEmpty())
             } else {
                 p.volume = 0f
                 p.play()
@@ -2068,31 +2071,31 @@ playerScreen = FrameLayout(this).apply {
     }
 
     private fun playPrevious() {
-        if (activeSongs.isEmpty()) return
-        val nextIdx = if (isShuffle) activeSongs.indices.random() else (currentSong - 1 + activeSongs.size) % activeSongs.size
+        if (playbackQueue.isEmpty()) return
+        val nextIdx = if (isShuffle) playbackQueue.indices.random() else (currentSong - 1 + playbackQueue.size) % playbackQueue.size
         if (player?.isPlaying == true) {
             fadePlayerVolume(1f, 0f, 160L) {
-                playSong(nextIdx, openPlayer = false, smoothIn = true)
+                playSong(nextIdx, openPlayer = false, smoothIn = true, keepQueue = true)
             }
         } else {
-            playSong(nextIdx, openPlayer = false, smoothIn = true)
+            playSong(nextIdx, openPlayer = false, smoothIn = true, keepQueue = true)
         }
     }
 
     private fun playNext(auto: Boolean = false) {
-        if (activeSongs.isEmpty()) return
-        if (auto && repeatMode == 0 && !isShuffle && currentSong == activeSongs.size - 1) {
+        if (playbackQueue.isEmpty()) return
+        if (auto && repeatMode == 0 && !isShuffle && currentSong == playbackQueue.size - 1) {
             player?.pause()
             player?.seekTo(0)
             return
         }
-        val nextIdx = if (isShuffle) activeSongs.indices.random() else (currentSong + 1) % activeSongs.size
+        val nextIdx = if (isShuffle) playbackQueue.indices.random() else (currentSong + 1) % playbackQueue.size
         if (!auto && player?.isPlaying == true) {
             fadePlayerVolume(1f, 0f, 160L) {
-                playSong(nextIdx, openPlayer = false, smoothIn = true)
+                playSong(nextIdx, openPlayer = false, smoothIn = true, keepQueue = true)
             }
         } else {
-            playSong(nextIdx, openPlayer = false, smoothIn = true)
+            playSong(nextIdx, openPlayer = false, smoothIn = true, keepQueue = true)
         }
     }
 
@@ -2254,11 +2257,14 @@ playerScreen = FrameLayout(this).apply {
     }
 
     private fun fetchOnlineTracks(query: String) {
+        val generation = ++searchGeneration
+        onlineError = null
         isOnlineLoading = true
         if (currentSection == 1) renderSongList(animated = false)
 
         Thread {
             val loadedList = mutableListOf<SongData>()
+            var failure: String? = null
             try {
                 val encoded = URLEncoder.encode(query.trim(), "UTF-8")
                 val apiUrl = if (encoded.isEmpty()) {
@@ -2297,9 +2303,11 @@ playerScreen = FrameLayout(this).apply {
                         }
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (_: Exception) { failure = "Источник музыки недоступен. Попробуйте позже." }
 
             runOnUiThread {
+                if (generation != searchGeneration || isDestroyed) return@runOnUiThread
+                onlineError = failure
                 isOnlineLoading = false
                 onlineSongs.clear()
                 onlineSongs.addAll(loadedList)
@@ -2422,7 +2430,10 @@ playerScreen = FrameLayout(this).apply {
             return
         }
 
-        if (currentSection != 4) {
+        if (currentSection == 4) {
+            activeSongs.clear()
+            activeSongs.addAll(playbackQueue)
+        } else {
             activeSongs.clear()
             if (currentSection == 1 && isOnlineLoading) {
                 libraryTitleText.text = "Онлайн (Hitmo)"
@@ -2484,7 +2495,7 @@ playerScreen = FrameLayout(this).apply {
 
         if (activeSongs.isEmpty()) {
             list.addView(TextView(this).apply {
-                text = "Список пока пуст"
+                text = if (currentSection == 1) onlineError ?: "Треки не найдены" else "Список пока пуст"
                 textSize = 15f
                 setTextColor(Color.LTGRAY)
                 gravity = Gravity.CENTER
@@ -2583,7 +2594,6 @@ playerScreen = FrameLayout(this).apply {
             }.start()
 
             row.attachSpringClick(0.97f) {
-                currentSong = index
                 playSong(index, openPlayer = true, smoothIn = true)
             }
         }
@@ -2611,8 +2621,9 @@ playerScreen = FrameLayout(this).apply {
             null
         }
     }
-    private fun playSong(index: Int, openPlayer: Boolean, smoothIn: Boolean = false, seekToMs: Long = 0L) {
-        val song = activeSongs.getOrNull(index) ?: return
+    private fun playSong(index: Int, openPlayer: Boolean, smoothIn: Boolean = false, seekToMs: Long = 0L, keepQueue: Boolean = false) {
+        if (!keepQueue) playbackQueue = activeSongs.toList()
+        val song = playbackQueue.getOrNull(index) ?: return
         try {
             currentSong = index
             playingUriStr = song.uri.toString()
@@ -2686,7 +2697,7 @@ playerScreen = FrameLayout(this).apply {
 
     private fun updateHomeWidget() {
         try {
-            val song = activeSongs.getOrNull(currentSong)
+            val song = playbackQueue.getOrNull(currentSong)
             val isPlaying = player?.isPlaying == true
             prefs.edit()
                 .putString("widget_title", song?.title ?: "Sq Music")
@@ -2733,7 +2744,7 @@ playerScreen = FrameLayout(this).apply {
     }
 
     private fun updateNotification() {
-        val song = activeSongs.getOrNull(currentSong) ?: return
+        val song = playbackQueue.getOrNull(currentSong) ?: return
         try {
             val isPlaying = player?.isPlaying == true
             val state = if (isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
