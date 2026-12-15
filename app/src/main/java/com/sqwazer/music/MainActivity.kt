@@ -125,7 +125,7 @@ class MainActivity : Activity() {
         }
         private val ticker = object : Runnable {
             override fun run() {
-                if (visibility == VISIBLE) {
+                if (isShown && windowVisibility == VISIBLE) {
                     if (isPlayingAnim) {
                         spinAngle = (spinAngle + 0.65f) % 360f
                         wavePhase += 0.18f
@@ -151,8 +151,15 @@ class MainActivity : Activity() {
             }
         }
 
-        init {
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            removeCallbacks(ticker)
             post(ticker)
+        }
+
+        override fun onDetachedFromWindow() {
+            removeCallbacks(ticker)
+            super.onDetachedFromWindow()
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -215,20 +222,16 @@ class MainActivity : Activity() {
             canvas.rotate(spinAngle, cx, cy)
             val bmp = coverBitmap
             if (bmp != null) {
-                val d = (discRadius * 2f).toInt().coerceAtLeast(10)
-                val scaled = Bitmap.createScaledBitmap(bmp, d, d, true)
-                val circleBmp = getCircleBitmap(scaled)
-                canvas.drawBitmap(circleBmp, cx - discRadius, cy - discRadius, discPaint)
+                val clip = Path().apply { addCircle(cx, cy, discRadius, Path.Direction.CW) }
+                canvas.clipPath(clip)
+                canvas.drawBitmap(bmp, null, RectF(cx - discRadius, cy - discRadius, cx + discRadius, cy + discRadius), discPaint)
             } else {
                 val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bgMid }
                 canvas.drawCircle(cx, cy, discRadius, fallbackPaint)
             }
             canvas.restore()
 
-            val holeRadius = discRadius * 0.23f
-            holeRimPaint.strokeWidth = dp(2).toFloat()
-            canvas.drawCircle(cx, cy, holeRadius, holePaint)
-            canvas.drawCircle(cx, cy, holeRadius, holeRimPaint)
+
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -400,12 +403,12 @@ class MainActivity : Activity() {
     private var isShuffle = false
     private var repeatMode = 0
 
-    private var bgDeep = Color.rgb(10, 8, 20)
-    private var bgMid = Color.rgb(26, 13, 56)
+    private var bgDeep = Color.rgb(9, 10, 16)
+    private var bgMid = Color.rgb(24, 23, 39)
     private val white = Color.WHITE
     private var neonPurple = Color.rgb(147, 51, 234)
     private var neonViolet = Color.rgb(192, 132, 252)
-    private var neonPink = Color.rgb(236, 72, 153)
+    private var neonPink = Color.rgb(100, 190, 235)
     private var darkPill = Color.rgb(20, 16, 36)
     private var btnDark = Color.rgb(30, 24, 52)
 
@@ -605,7 +608,7 @@ class MainActivity : Activity() {
 
         val titleCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         libraryTitleText = TextView(this).apply {
-            text = "SQ-Music"
+            text = "Sq Music"
             textSize = 25f
             setTextColor(white)
             typeface = Typeface.DEFAULT_BOLD
@@ -817,7 +820,7 @@ class MainActivity : Activity() {
             maxLines = 1
         }
         miniArtist = TextView(this).apply {
-            text = "SQ-Music"
+            text = "Sq Music"
             textSize = 12f
             setTextColor(neonViolet)
             maxLines = 1
@@ -970,7 +973,7 @@ playerScreen = FrameLayout(this).apply {
             maxLines = 1
         }
         songArtist = TextView(this).apply {
-            text = "SQ-Music"
+            text = "Sq Music"
             textSize = 15f
             setTextColor(Color.rgb(200, 195, 225))
             gravity = Gravity.CENTER
@@ -1244,7 +1247,7 @@ playerScreen = FrameLayout(this).apply {
             attachSpringClick(0.88f) {
                 closeDrawer()
                 AlertDialog.Builder(this@MainActivity)
-                    .setTitle("SQ-Music")
+                    .setTitle("Sq Music")
                     .setMessage("Музыкальный плеер с винил-визуализатором, онлайн-поиском Hitmo, скачиванием, плейлистами и виджетом.")
                     .setPositiveButton("ОК", null)
                     .show()
@@ -1260,6 +1263,21 @@ playerScreen = FrameLayout(this).apply {
         rootContainer.addView(drawerPanel, FrameLayout.LayoutParams(drawerWidth, -1, Gravity.START))
 
         setContentView(rootContainer)
+        if (savedInstanceState == null) {
+            val splash = TextView(this).apply {
+                text = "♫\nSq Music"
+                textSize = 34f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setTextColor(Color.rgb(192, 132, 252))
+                setBackgroundColor(bgDeep)
+                isClickable = true
+                alpha = 1f
+            }
+            rootContainer.addView(splash, FrameLayout.LayoutParams(-1, -1))
+            splash.animate().alpha(0f).setStartDelay(450L).setDuration(350L)
+                .withEndAction { rootContainer.removeView(splash) }.start()
+        }
         rebuildDrawerPlaylists()
         loadSavedBackgroundImage()
         handler.post(updateProgressTask)
@@ -1477,7 +1495,7 @@ playerScreen = FrameLayout(this).apply {
         }
 
         val title = TextView(this).apply {
-            text = "⚙ Настройки SQ-Music"
+            text = "⚙ Настройки Sq Music"
             textSize = 20f
             setTextColor(white)
             typeface = Typeface.DEFAULT_BOLD
@@ -1942,7 +1960,7 @@ playerScreen = FrameLayout(this).apply {
             }
 
             AlertDialog.Builder(this)
-                .setTitle("ılı Звуковые эффекты SQ-Music")
+                .setTitle("ılı Звуковые эффекты Sq Music")
                 .setView(container)
                 .setPositiveButton("ГОТОВО", null)
                 .show()
@@ -2310,7 +2328,7 @@ playerScreen = FrameLayout(this).apply {
                     put(MediaStore.Audio.Media.TITLE, song.title)
                     put(MediaStore.Audio.Media.IS_MUSIC, 1)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        put(MediaStore.Audio.Media.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/SQ-Music")
+                        put(MediaStore.Audio.Media.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/Sq Music")
                         put(MediaStore.Audio.Media.IS_PENDING, 1)
                     }
                 }
@@ -2326,7 +2344,7 @@ playerScreen = FrameLayout(this).apply {
                         contentResolver.update(destUri, values, null, null)
                     }
                     runOnUiThread {
-                        Toast.makeText(this, "Сохранено в SQ-Music!", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "Сохранено в Sq Music!", Toast.LENGTH_SHORT).show()
                         loadMusic()
                     }
                 }
@@ -2671,7 +2689,7 @@ playerScreen = FrameLayout(this).apply {
             val song = activeSongs.getOrNull(currentSong)
             val isPlaying = player?.isPlaying == true
             prefs.edit()
-                .putString("widget_title", song?.title ?: "SQ-Music")
+                .putString("widget_title", song?.title ?: "Sq Music")
                 .putString("widget_artist", song?.artist ?: "Выбери трек")
                 .putBoolean("widget_playing", isPlaying)
                 .apply()
@@ -2688,7 +2706,7 @@ playerScreen = FrameLayout(this).apply {
 
     private fun setupMediaAndNotifications() {
         if (Build.VERSION.SDK_INT >= 26) {
-            val channel = NotificationChannel(CHANNEL_ID, "Воспроизведение SQ-Music", NotificationManager.IMPORTANCE_LOW)
+            val channel = NotificationChannel(CHANNEL_ID, "Воспроизведение Sq Music", NotificationManager.IMPORTANCE_LOW)
             getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
         }
 
