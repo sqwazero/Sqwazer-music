@@ -1,0 +1,9 @@
+<resources>
+    <style name="SqTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0B0B11</item>
+        <item name="android:colorAccent">#C5ADFF</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+</resources>

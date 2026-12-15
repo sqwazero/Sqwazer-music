@@ -3,34 +3,39 @@ package com.sqwazer.music
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
 
 class MusicWidgetProvider : AppWidgetProvider() {
-    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        val prefs = context.getSharedPreferences("sqwazer_prefs", Context.MODE_PRIVATE)
-        val title = prefs.getString("widget_title", "SQ-Music") ?: "SQ-Music"
-        val artist = prefs.getString("widget_artist", "Выбери трек") ?: "Выбери трек"
-        val isPlaying = prefs.getBoolean("widget_playing", false)
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = render(context)
 
-        for (id in appWidgetIds) {
-            val views = RemoteViews(context.packageName, R.layout.widget_music)
-            views.setTextViewText(R.id.widgetTitle, title)
-            views.setTextViewText(R.id.widgetArtist, artist)
-            views.setTextViewText(R.id.widgetPlay, if (isPlaying) "Ⅱ" else "▶")
-
-            val openPi = PendingIntent.getActivity(context, 10, Intent(context, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val prevPi = PendingIntent.getBroadcast(context, 11, Intent("SQWAZER_PREV").setPackage(context.packageName), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val playPi = PendingIntent.getBroadcast(context, 12, Intent("SQWAZER_PLAY_PAUSE").setPackage(context.packageName), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val nextPi = PendingIntent.getBroadcast(context, 13, Intent("SQWAZER_NEXT").setPackage(context.packageName), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-
-            views.setOnClickPendingIntent(R.id.widgetRoot, openPi)
-            views.setOnClickPendingIntent(R.id.widgetPrev, prevPi)
-            views.setOnClickPendingIntent(R.id.widgetPlay, playPi)
-            views.setOnClickPendingIntent(R.id.widgetNext, nextPi)
-
-            appWidgetManager.updateAppWidget(id, views)
+    companion object {
+        private fun render(ctx: Context) {
+            val prefs = ctx.getSharedPreferences("widget", Context.MODE_PRIVATE)
+            val manager = AppWidgetManager.getInstance(ctx)
+            val ids = manager.getAppWidgetIds(ComponentName(ctx, MusicWidgetProvider::class.java))
+            if (ids.isEmpty()) return
+            val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            fun command(action: String) = PendingIntent.getService(ctx, 10,
+                Intent(ctx, MusicService::class.java).setAction(action), flags)
+            val views = RemoteViews(ctx.packageName, R.layout.widget_music).apply {
+                setTextViewText(R.id.widgetTitle, prefs.getString("title", "Sq Music"))
+                setTextViewText(R.id.widgetArtist, prefs.getString("artist", "Ночной драйв"))
+                setTextViewText(R.id.widgetPlay, if (prefs.getBoolean("playing", false)) "Ⅱ" else "▶")
+                setOnClickPendingIntent(R.id.widgetRoot, PendingIntent.getActivity(ctx, 11,
+                    Intent(ctx, MainActivity::class.java), flags))
+                setOnClickPendingIntent(R.id.widgetPrev, command(MusicService.PREVIOUS))
+                setOnClickPendingIntent(R.id.widgetPlay, command(MusicService.TOGGLE))
+                setOnClickPendingIntent(R.id.widgetNext, command(MusicService.NEXT))
+            }
+            manager.updateAppWidget(ids, views)
+        }
+        fun show(ctx: Context, song: Track, playing: Boolean) {
+            ctx.getSharedPreferences("widget", Context.MODE_PRIVATE).edit().putString("title",song.title)
+                .putString("artist", song.artist).putBoolean("playing", playing).apply()
+            render(ctx)
         }
     }
 }

@@ -1,13 +1,17 @@
-name: Build Sqwazer Music
+name: Build Sq Music
 
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, sq-music-2]
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 18
 
     steps:
       - name: Checkout
@@ -33,11 +37,38 @@ jobs:
       - name: Install Android packages
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Build APK
-        run: gradle assembleDebug
+      - name: Run unit tests and build APK
+        run: gradle testDebugUnitTest assembleDebug --stacktrace
+
+      - name: Verify APK signature
+        run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk'
+
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Sqwazer-Music-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Check startup and background playback on Android 14
+        if: github.ref_name == 'sq-music-2'
+        timeout-minutes: 9
+        run: |
+          sdkmanager "emulator" "platform-tools" "system-images;android-34;google_apis;x86_64"
+          echo no | avdmanager create avd --name sqtest --package "system-images;android-34;google_apis;x86_64" --device pixel_6
+          "$ANDROID_HOME/emulator/emulator" -avd sqtest -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -camera-back none -camera-front none > emulator.log 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 150 adb wait-for-device
+          timeout 180 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          adb install app/build/outputs/apk/debug/app-debug.apk
+          python3 ci/android_smoke.py
+
+      - name: Upload emulator logs and images
+        if: always() && github.ref_name == 'sq-music-2'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SqMusic-Device-Check
+          path: |
+            device-check
+            emulator.log
+          retention-days: 3
