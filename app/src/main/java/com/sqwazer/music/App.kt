@@ -106,7 +106,9 @@ fun SqMusic(player: MusicService, permit: () -> Unit, pick: () -> Unit) {
         CompositionLocalProvider(Accent provides a, Motion provides motion) {
             Box(Modifier.fillMaxSize()) {
                 Underlay(a)
-                Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(
+                Column(Modifier.fillMaxSize()
+                    .then(if (nav.full) Modifier.clearAndSetSemantics {} else Modifier)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(
                     WindowInsetsSides.Horizontal + WindowInsetsSides.Top)).imePadding()) {
                     Box(Modifier.fillMaxWidth().weight(1f)) {
                         val state = states[nav.page.ordinal]

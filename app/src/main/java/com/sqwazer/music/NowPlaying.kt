@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.media3.common.Player
@@ -41,7 +42,8 @@ fun NowPlaying(ui: Ui) {
         else -> a
     }
     val tint by animateColorAsState(glow,tween(if(Motion.current) 420 else 0),label="art backdrop")
-    Box(Modifier.fillMaxSize().background(Ink)) {
+    // Own the whole touch surface, including the empty space between controls.
+    Box(Modifier.fillMaxSize().background(Ink).pointerInput(Unit) { detectTapGestures {} }) {
         Canvas(Modifier.matchParentSize()) {
             drawRect(Brush.radialGradient(listOf(tint.copy(.37f), Color.Transparent),
                 Offset(size.width*.42f,size.height*.28f), size.minDimension*.99f))

@@ -86,6 +86,52 @@ try:
     text = adb("exec-out", "cat", "/sdcard/sq-ui.xml")
     (OUT / "search.xml").write_text(text)
     print("Audius listed tracks:", text.count("Меню трека"), flush=True)
+
+    # Check the public catalogue separately from deterministic offline assertions.
+    if "Меню трека" in text:
+        tap("Фонк")
+        try:
+            find("Треки на Audius")
+            find("Меню трека", 18)
+            ui = ET.parse(OUT / "last-ui.xml")
+            result = next(n for n in ui.iter("node") if n.get("text", "").endswith("  ·  Audius"))
+            print("Online search yielded a result", flush=True)
+            tap(result.get("text"))
+            find("Свернуть плеер")
+            find("Пауза", 22)
+            time.sleep(3)
+            online = shell("dumpsys", "media_session")
+            (OUT / "online.txt").write_text(online)
+            capture("stream")
+            if PACKAGE in online and "PLAYING" in online:
+                print("Audius stream playing", flush=True)
+            tap("Пауза")
+        except (RuntimeError, StopIteration):
+            capture("stream-unavailable")
+            print("Online playback could not be confirmed", flush=True)
+
+    # Add a labelled local file on this new emulator, then verify the MediaStore path.
+    shell("am", "force-stop", PACKAGE)
+    adb("push", "app/src/main/res/raw/tide.m4a", "/sdcard/Music/SqFixture.m4a")
+    shell("am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
+          "-d", "file:///sdcard/Music/SqFixture.m4a")
+    shell("pm", "grant", PACKAGE, "android.permission.READ_MEDIA_AUDIO")
+    time.sleep(3)
+    shell("am", "start", "-W", "-n", PACKAGE+"/com.sqwazer.music.MainActivity")
+    tap("Офлайн")
+    capture("library")
+    tap("SqFixture")
+    find("Свернуть плеер")
+    find("Пауза")
+    print("Local MediaStore playback active", flush=True)
+    tap("В избранное")
+    find("Убрать из избранного")
+    tap("Пауза")
+    tap("Свернуть плеер")
+    tap("Медиатека")
+    tap("Избранное")
+    find("SqFixture")
+    print("Favorite saved", flush=True)
 finally:
     capture("last")
     (OUT/"logcat.txt").write_text(adb("logcat", "-d", "-t", "500"))
