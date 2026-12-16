@@ -26,6 +26,7 @@ import kotlin.math.*
 
 @Composable fun Hub.feature(){
  when(page){
+  "Сейф"->vault()
   in groups.getValue("Sq Games").split("|")->game()
   "Онлайн"->online()
   "Калькулятор"->calculator()
@@ -41,7 +42,7 @@ import kotlin.math.*
   "QR-коды","Изображения","Сканер","Материалы","Файлы","PDF"->files()
   "Секундомер","Таймер","Подготовка","Фокус"->clock()
   "Календарь"->calendar()
-  "Баланс","Расходы","Доходы","Копилка"->records()
+  "Баланс","Расходы","Доходы","Копилка"->money()
   else->records()
  }
 }
