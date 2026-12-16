@@ -60,6 +60,7 @@ class Hub:ComponentActivity(){
  var prefs by mutableStateOf(emptyPreferences())
  var page by mutableStateOf("Главная")
  val stack=mutableListOf<String>()
+ var selected:LocalDate?=null
  var active by mutableStateOf(false)
  fun get(k:String,d:String="")=prefs[stringPreferencesKey(k)]?:d
  fun set(k:String,v:String){lifecycleScope.launch{settings.edit{it[stringPreferencesKey(k)]=v}}}
@@ -182,8 +183,5 @@ class Hub:ComponentActivity(){
   backup()
  }
 }
-@Composable fun Hub.feature(){}
 @Composable fun Hub.stats(){}
-@Composable fun Hub.backup(){}
 @Composable fun Hub.mini(){link("Плеер","Sq Music")}
-@Composable fun Hub.weather(){link("Поиск")}

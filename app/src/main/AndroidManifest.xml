@@ -26,6 +26,7 @@
 
         </activity>
         <activity android:name=".MainActivity" android:exported="false" android:launchMode="singleTop" />
+        <receiver android:name=".Bell" android:exported="false"/>
         <receiver
             android:name=".MusicWidgetProvider"
             android:exported="true">
