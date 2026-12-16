@@ -30,11 +30,17 @@ class AndroidTest {
   assertTrue(c.get().window.decorView.isShown)
   c.pause().stop().destroy()
  }
+ @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
  @Test fun screens(){
   org.robolectric.shadows.ShadowChoreographer.setPaused(true)
   org.robolectric.shadows.ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
   val c=Robolectric.buildActivity(Hub::class.java).setup()
   val hub=c.get()
+  if(!hub.window.decorView.isAttachedToWindow){
+   val root=hub.window.decorView.parent
+   root.javaClass.getDeclaredMethod("performTraversals").apply{isAccessible=true}.invoke(root)
+  }
+  assertTrue(hub.window.decorView.isAttachedToWindow)
   val main=Shadows.shadowOf(Looper.getMainLooper())
   main.idleFor(Duration.ofMillis(150))
   assertTrue(hub.window.decorView.isShown)
