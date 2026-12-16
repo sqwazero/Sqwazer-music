@@ -183,4 +183,3 @@ class Hub:ComponentActivity(){
   backup()
  }
 }
-@Composable fun Hub.stats(){}
