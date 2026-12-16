@@ -26,6 +26,7 @@ import kotlin.math.*
 
 @Composable fun Hub.feature(){
  when(page){
+  "Ассистент"->ai()
   "Сейф"->vault()
   in groups.getValue("Sq Games").split("|")->game()
   "Онлайн"->online()

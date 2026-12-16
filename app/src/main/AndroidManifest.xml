@@ -16,6 +16,7 @@
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:label="Sq Hub" android:icon="@drawable/hub" android:enableOnBackInvokedCallback="false"
         android:usesCleartextTraffic="false"
+        android:networkSecurityConfig="@xml/network"
         android:allowBackup="false">
 
         <activity
