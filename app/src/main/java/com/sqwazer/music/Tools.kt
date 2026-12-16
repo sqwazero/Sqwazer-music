@@ -26,6 +26,7 @@ import kotlin.math.*
 
 @Composable fun Hub.feature(){
  when(page){
+  "Онлайн"->online()
   "Калькулятор"->calculator()
   "Величины"->converter()
   "Пароли"->{

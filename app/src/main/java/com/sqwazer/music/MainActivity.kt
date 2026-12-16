@@ -1272,6 +1272,10 @@ playerScreen = FrameLayout(this).apply {
         rootContainer.addView(drawerPanel, FrameLayout.LayoutParams(drawerWidth, -1, Gravity.START))
 
         setContentView(rootContainer)
+        rootContainer.setOnApplyWindowInsetsListener { v,insets ->
+            v.setPadding(0,insets.systemWindowInsetTop,0,insets.systemWindowInsetBottom)
+            insets
+        }
         if (savedInstanceState == null) {
             val splash = TextView(this).apply {
                 text = "♫\nSq Music"
@@ -1291,6 +1295,18 @@ playerScreen = FrameLayout(this).apply {
         loadSavedBackgroundImage()
         handler.post(updateProgressTask)
         checkPermissionsAndLoad()
+        prefs.edit().putBoolean("alive",true).apply()
+        acceptStream(intent)
+    }
+    override fun onNewIntent(intent:Intent){
+        super.onNewIntent(intent)
+        acceptStream(intent)
+    }
+    private fun acceptStream(i:Intent){
+        val u=i.data ?: return
+        if(u.scheme!="https")return
+        playbackQueue=listOf(SongData(u,u.lastPathSegment?:"Аудиопоток",u.host?:"Онлайн",true))
+        playSong(0,true,keepQueue=true)
     }
     private fun openDrawer() {
         rebuildDrawerPlaylists()
@@ -1440,12 +1456,10 @@ playerScreen = FrameLayout(this).apply {
 
     private fun showAddToPlaylistDialog(song: SongData) {
         if (playlists.isEmpty()) {
-            playlists.add(PlaylistData("Default"))
+            playlists.add(PlaylistData("Основной"))
         }
         val itemsList = mutableListOf<String>()
-        if (song.isOnline) {
-            itemsList.add("⬇  Скачать на телефон (MP3)")
-        }
+        
         playlists.forEach { pl ->
             itemsList.add("♫  В плейлист: ${pl.name} (${pl.uris.size})")
         }
@@ -1453,10 +1467,8 @@ playerScreen = FrameLayout(this).apply {
         AlertDialog.Builder(this)
             .setTitle(song.title)
             .setItems(itemsList.toTypedArray()) { _, which ->
-                if (song.isOnline && which == 0) {
-                    downloadOnlineTrack(song)
-                } else {
-                    val plIdx = if (song.isOnline) which - 1 else which
+                run {
+                    val plIdx = which
                     val u = song.uri.toString()
                     if (plIdx in playlists.indices && !playlists[plIdx].uris.contains(u)) {
                         playlists[plIdx].uris.add(u)
@@ -1782,7 +1794,7 @@ playerScreen = FrameLayout(this).apply {
         playlists.clear()
         val jsonStr = prefs.getString("saved_playlists_json", "") ?: ""
         if (jsonStr.isEmpty()) {
-            playlists.add(PlaylistData("Default"))
+            playlists.add(PlaylistData("Основной"))
             return
         }
         try {
@@ -1798,7 +1810,7 @@ playerScreen = FrameLayout(this).apply {
                 playlists.add(PlaylistData(name, listUris))
             }
         } catch (_: Exception) {}
-        if (playlists.isEmpty()) playlists.add(PlaylistData("Default"))
+        if (playlists.isEmpty()) playlists.add(PlaylistData("Основной"))
     }
 
     private fun savePlaylistsToPrefs() {
@@ -2079,7 +2091,7 @@ playerScreen = FrameLayout(this).apply {
             drawerPanel.visibility == View.VISIBLE -> closeDrawer()
             playerScreen.visibility == View.VISIBLE -> closeFullPlayer()
             isSearchExpanded -> toggleSearchBar(false)
-            else -> super.onBackPressed()
+            else -> startActivity(Intent(this,Hub::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
         }
     }
 
@@ -2323,55 +2335,6 @@ playerScreen = FrameLayout(this).apply {
         }.start()
     }
 
-    private fun downloadOnlineTrack(song: SongData) {
-        Toast.makeText(this, "Скачиваю: ${song.title}", Toast.LENGTH_SHORT).show()
-        Thread {
-            try {
-                val safeName = "${song.artist} - ${song.title}"
-                    .replace(Regex("[\\\\/:*?\"<>|]"), "_") + ".mp3"
-
-                val conn = (URL(song.uri.toString()).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 15000
-                    readTimeout = 15000
-                    setRequestProperty("User-Agent", "Mozilla/5.0")
-                }
-
-                val values = ContentValues().apply {
-                    put(MediaStore.Audio.Media.DISPLAY_NAME, safeName)
-                    put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg")
-                    put(MediaStore.Audio.Media.ARTIST, song.artist)
-                    put(MediaStore.Audio.Media.TITLE, song.title)
-                    put(MediaStore.Audio.Media.IS_MUSIC, 1)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        put(MediaStore.Audio.Media.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/Sq Music")
-                        put(MediaStore.Audio.Media.IS_PENDING, 1)
-                    }
-                }
-
-                val destUri = contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
-                if (destUri != null) {
-                    contentResolver.openOutputStream(destUri)?.use { out ->
-                        conn.inputStream.use { inp -> inp.copyTo(out) }
-                    }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        values.clear()
-                        values.put(MediaStore.Audio.Media.IS_PENDING, 0)
-                        contentResolver.update(destUri, values, null, null)
-                    }
-                    runOnUiThread {
-                        Toast.makeText(this, "Сохранено в Sq Music!", Toast.LENGTH_SHORT).show()
-                        loadMusic()
-                    }
-                }
-            } catch (_: Exception) {
-                runOnUiThread {
-                    Toast.makeText(this, "Ошибка скачивания", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }.start()
-    }
-
-
       private fun renderSongList(animated: Boolean = false) {
         list.removeAllViews()
 
@@ -2550,17 +2513,6 @@ playerScreen = FrameLayout(this).apply {
             })
             row.addView(infoCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
-            if (song.isOnline && !song.title.endsWith(" (фрагмент)")) {
-                val dlBtn = TextView(this).apply {
-                    text = "⬇"
-                    textSize = 18f
-                    setTextColor(neonPink)
-                    gravity = Gravity.CENTER
-                    attachSpringClick(0.85f) { downloadOnlineTrack(song) }
-                }
-                row.addView(dlBtn, LinearLayout.LayoutParams(dp(40), dp(44)))
-            }
-
             val moreBtn = TextView(this).apply {
                 text = "⋮"
                 textSize = 20f
@@ -2631,6 +2583,7 @@ playerScreen = FrameLayout(this).apply {
     private fun playSong(index: Int, openPlayer: Boolean, smoothIn: Boolean = false, seekToMs: Long = 0L, keepQueue: Boolean = false) {
         if (!keepQueue) playbackQueue = activeSongs.toList()
         val song = playbackQueue.getOrNull(index) ?: return
+        prefs.edit().putInt("plays", prefs.getInt("plays",0)+1).apply()
         try {
             currentSong = index
             playingUriStr = song.uri.toString()
@@ -2763,7 +2716,7 @@ playerScreen = FrameLayout(this).apply {
             )
 
             val openIntent = PendingIntent.getActivity(
-                this, 0, Intent(this, MainActivity::class.java),
+                this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val prevIntent = PendingIntent.getBroadcast(
@@ -2801,6 +2754,8 @@ playerScreen = FrameLayout(this).apply {
                 .setStyle(Notification.MediaStyle().setMediaSession(mediaSession?.sessionToken).setShowActionsInCompactView(0, 1, 2))
                 .build()
 
+            if(isPlaying)startForegroundService(Intent(this,Playing::class.java).putExtra("notification",notification).putExtra("id",NOTIF_ID))
+            else stopService(Intent(this,Playing::class.java))
             getSystemService(NotificationManager::class.java)?.notify(NOTIF_ID, notification)
         } catch (_: Exception) {}
     }
@@ -2817,6 +2772,8 @@ playerScreen = FrameLayout(this).apply {
         mediaSession?.release()
         player?.release()
         player = null
+        prefs.edit().putBoolean("alive",false).putBoolean("widget_playing",false).apply()
+        stopService(Intent(this,Playing::class.java))
         super.onDestroy()
     }
 }

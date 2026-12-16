@@ -184,4 +184,3 @@ class Hub:ComponentActivity(){
  }
 }
 @Composable fun Hub.stats(){}
-@Composable fun Hub.mini(){link("Плеер","Sq Music")}

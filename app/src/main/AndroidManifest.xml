@@ -8,6 +8,8 @@
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32"/>
 
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
     <application
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:label="Sq Hub" android:icon="@drawable/hub" android:enableOnBackInvokedCallback="false"
@@ -25,6 +27,7 @@
             </intent-filter>
 
         </activity>
+        <service android:name=".Playing" android:foregroundServiceType="mediaPlayback" android:exported="false" android:stopWithTask="true"/>
         <activity android:name=".MainActivity" android:exported="false" android:launchMode="singleTop" />
         <receiver android:name=".Bell" android:exported="false"/>
         <receiver
