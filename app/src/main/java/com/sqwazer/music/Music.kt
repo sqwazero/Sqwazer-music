@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import kotlinx.coroutines.delay
 
 class Playing:Service(){
+ companion object { var alive=false }
  override fun onBind(i:Intent?)=null
  override fun onStartCommand(i:Intent?,flags:Int,id:Int):Int{
   val n=i?.getParcelableExtra<Notification>("notification")

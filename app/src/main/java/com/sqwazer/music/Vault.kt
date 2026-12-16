@@ -31,9 +31,9 @@ private fun device(alias:String,bio:Boolean,create:Boolean):SecretKey{
 private fun cipher(key:SecretKey,src:ByteArray?=null)=Cipher.getInstance("AES/GCM/NoPadding").apply{
  if(src==null)init(Cipher.ENCRYPT_MODE,key) else init(Cipher.DECRYPT_MODE,key,GCMParameterSpec(128,src,0,12))
 }
-private fun seal(key:SecretKey,msg:ByteArray)=cipher(key).run{iv+doFinal(msg)}
-private fun unseal(key:SecretKey,src:ByteArray)=cipher(key,src).doFinal(src,12,src.size-12)
-private fun pinKey(pin:String,salt:ByteArray)=SecretKeySpec(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(PBEKeySpec(pin.toCharArray(),salt,210000,256)).encoded,"AES")
+internal fun seal(key:SecretKey,msg:ByteArray)=cipher(key).run{iv+doFinal(msg)}
+internal fun unseal(key:SecretKey,src:ByteArray)=cipher(key,src).doFinal(src,12,src.size-12)
+internal fun pinKey(pin:String,salt:ByteArray)=SecretKeySpec(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(PBEKeySpec(pin.toCharArray(),salt,210000,256)).encoded,"AES")
 private fun fresh(n:Int)=ByteArray(n).also{SecureRandom().nextBytes(it)}
 private fun unlock(dir:File,pin:String):SecretKey{
  val f=File(dir,"pin")

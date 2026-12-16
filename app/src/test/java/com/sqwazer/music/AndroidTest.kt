@@ -23,6 +23,13 @@ class AndroidTest {
    r.remove(a);assertTrue(r.all().first().isEmpty())
   }finally{db.close()}
  }
+ @Test fun music(){
+  org.robolectric.shadows.ShadowChoreographer.setPaused(true)
+  org.robolectric.shadows.ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+  val c=Robolectric.buildActivity(MainActivity::class.java).setup()
+  assertTrue(c.get().window.decorView.isShown)
+  c.pause().stop().destroy()
+ }
  @Test fun screens(){
   org.robolectric.shadows.ShadowChoreographer.setPaused(true)
   org.robolectric.shadows.ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
@@ -36,6 +43,21 @@ class AndroidTest {
    hub.go(s,true)
    main.idleFor(Duration.ofMillis(100))
    assertEquals(s,hub.page)
+   val v=hub.window.decorView
+   val density=hub.resources.displayMetrics.density
+   val width=(360*density).toInt()
+   val height=(800*density).toInt()
+   fun exact(n:Int)=android.view.View.MeasureSpec.makeMeasureSpec(n,android.view.View.MeasureSpec.EXACTLY)
+   v.measure(exact(width),exact(height))
+   v.layout(0,0,width,height)
+   main.idleFor(Duration.ofMillis(48))
+   assertTrue(v.width>0&&v.height>0)
+   val path=System.getenv("HUB_PREVIEW")
+   if(s=="Главная"&&path!=null){
+    val b=android.graphics.Bitmap.createBitmap(v.width,v.height,android.graphics.Bitmap.Config.ARGB_8888)
+    v.draw(android.graphics.Canvas(b))
+    java.io.File(path).outputStream().use{b.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)}
+   }
   }
   c.pause().stop().destroy()
  }

@@ -78,6 +78,7 @@ class Hub:ComponentActivity(){
  override fun onPause(){active=false;super.onPause()}
  override fun onCreate(state:Bundle?){
   super.onCreate(state);enableEdgeToEdge()
+  getSharedPreferences("sqwazer_prefs",0).edit().putBoolean("alive",Playing.alive).apply()
   lifecycleScope.launch{settings.data.collect{prefs=it}}
   lifecycleScope.launch{db.records().all().collect{rows=it}}
   lifecycleScope.launch{settings.edit{val k=stringPreferencesKey("visits");it[k]=((it[k]?.toIntOrNull()?:0)+1).toString()}}
@@ -102,7 +103,7 @@ class Hub:ComponentActivity(){
        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
         line{
          if(page=="Главная"){
-          val scale by animateFloatAsState(if(motion)1f else .93f,label="")
+          val scale=if(motion)rememberInfiniteTransition(label="Логотип").animateFloat(.92f,1f,infiniteRepeatable(tween(1900),RepeatMode.Reverse),label="Логотип").value else 1f
           Image(androidx.compose.ui.res.painterResource(R.drawable.hub),null,Modifier.size(42.dp).scale(scale).clip(RoundedCornerShape(14.dp)))
          }else IconButton({page=stack.removeLastOrNull()?:"Главная"}){Icon(Icons.Default.ArrowBack,"Назад")}
          Text(if(page=="Главная")"Sq Hub" else page,Modifier.weight(1f),fontSize=24.sp,fontWeight=FontWeight.Bold)
@@ -136,7 +137,11 @@ class Hub:ComponentActivity(){
   field("Найти функцию",q){q=it}
   val visible=groups.filter{get(it.key)!="0"}
   if(q.isBlank())visible.forEach{(n,v)->link(n,v.replace("|"," · "))}
-  else (visible.keys+visible.values.flatMap{it.split("|")}).filter{it.contains(q,true)}.forEach{link(it)}
+  else {
+   val found=(visible.keys+visible.values.flatMap{it.split("|")}).filter{it.contains(q,true)}
+   if(found.isEmpty())hint("Ничего не найдено")
+   found.forEach{link(it)}
+  }
  }
  @Composable fun home(){
   var now by remember{mutableStateOf(LocalDateTime.now())}
@@ -149,9 +154,8 @@ class Hub:ComponentActivity(){
      val k=if(w=="Сегодня")"Задачи" else w
      val list=data(k).filter{it.date==today()||(!it.done&&it.date<today())}
      val n=list.count{it.done}
-     panel{line{heading(w);Spacer(Modifier.weight(1f));btn("$n / ${list.size}  +"){go(k)}}
-      LinearProgressIndicator(progress={n.toFloat()/list.size.coerceAtLeast(1)},modifier=Modifier.fillMaxWidth())
-      if(list.isEmpty())hint("Добавьте первый пункт")
+     panel{
+      dayProgress(w,k,n,list.size)
       list.take(4).forEach{i->line{Checkbox(i.done,{save(i.copy(done=it))});Text(i.name)}}
      }
     }
@@ -164,6 +168,7 @@ class Hub:ComponentActivity(){
   }
  }
  @Composable fun profile(){
+  avatar()
   var name by input(get("name","Антон"))
   panel{field("Имя",name){name=it};btn("Применить"){if(name.isNotBlank())set("name",name)}
    hint("Запусков · "+get("visits"))
@@ -181,5 +186,27 @@ class Hub:ComponentActivity(){
   }
   panel{heading("Разделы каталога");groups.keys.forEach{k->line{Checkbox(get(k)!="0",{set(k,if(it)"1" else "0")});Text(k)}}}
   backup()
+ }
+}
+@Composable fun Hub.dayProgress(w:String,k:String,n:Int,count:Int){
+ val color=MaterialTheme.colorScheme.primary
+ val ratio=n.toFloat()/count.coerceAtLeast(1)
+ val shown by animateFloatAsState(ratio,animationSpec=tween(if(get("simple")=="1")0 else 520),label="Прогресс")
+ line{
+  Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
+   heading(w)
+   hint(if(count==0)"Пока нет планов" else if(n==count)"Всё выполнено!" else "Выполнено $n из $count")
+   btn("+  Добавить"){go(k)}
+  }
+  Box(Modifier.size(94.dp).clickable{go(k)},contentAlignment=Alignment.Center){
+   Canvas(Modifier.size(76.dp)){
+    val style=androidx.compose.ui.graphics.drawscope.Stroke(8.dp.toPx(),cap=StrokeCap.Round)
+    drawCircle(color.copy(.13f),style=style)
+    if(shown>0)drawArc(Brush.sweepGradient(listOf(color,Color(0xffad81fb),color)),-90f,360f*shown,false,style=style)
+    repeat(36){val a=it*Math.PI/18;val r=size.width*.61f
+     drawCircle(color.copy(.5f),1.dp.toPx(),Offset(center.x+r*kotlin.math.cos(a).toFloat(),center.y+r*kotlin.math.sin(a).toFloat()))}
+   }
+   heading("${(ratio*100).toInt()}%")
+  }
  }
 }

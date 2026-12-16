@@ -30,6 +30,7 @@
             </intent-filter>
 
         </activity>
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="com.sqwazer.hub.camera" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/camera"/></provider>
         <service android:name=".Playing" android:foregroundServiceType="mediaPlayback" android:exported="false" android:stopWithTask="true"/>
         <activity android:name=".MainActivity" android:exported="false" android:launchMode="singleTop" />
         <receiver android:name=".Bell" android:exported="false"/>

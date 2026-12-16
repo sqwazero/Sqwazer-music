@@ -4,6 +4,16 @@ import org.junit.Test
 import java.time.LocalDate
 
 class LogicTest {
+ @Test fun encryption(){
+  val key=pinKey("682417",ByteArray(16){it.toByte()})
+  val a="данные".toByteArray()
+  val msg=seal(key,a)
+  assertArrayEquals(a,unseal(key,msg))
+  assertFalse(msg.contentEquals(seal(key,a)))
+  assertTrue(runCatching{unseal(pinKey("111111",ByteArray(16){it.toByte()}),msg)}.isFailure)
+  msg[msg.lastIndex]=(msg.last()+1).toByte()
+  assertTrue(runCatching{unseal(key,msg)}.isFailure)
+ }
  @Test fun mergesOnce(){
   val a=listOf(2,2,2,2,4,4,8,0)+List(8){0}
   assertEquals(listOf(4,4,0,0,8,8,0,0),slide(a,"←").take(8))

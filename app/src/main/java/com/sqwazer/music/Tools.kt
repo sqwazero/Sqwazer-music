@@ -100,7 +100,9 @@ fun readQr(b:Bitmap):String{
    b=Bitmap.createBitmap(pixels,pic.width,pic.height,Bitmap.Config.ARGB_8888)}
  }
  val pick=launchFor(OpenDocument()){u->if(u!=null)job{accept(bitmap(u))}}
- val camera=launchFor(TakePicturePreview()){it?.let{accept(it)}}
+ val tmp=java.io.File(cacheDir,"camera").apply{mkdirs()}.let{java.io.File(it,"scan.jpg")}
+ val url=androidx.core.content.FileProvider.getUriForFile(this,"com.sqwazer.hub.camera",tmp)
+ val camera=launchFor(TakePicture()){ok->if(ok)job{try{accept(bitmap(url))}finally{tmp.delete()}} else tmp.delete()}
  val jpg=launchFor(CreateDocument("image/jpeg")){u->if(u!=null)job{contentResolver.openOutputStream(u)!!.use{check(b!!.compress(Bitmap.CompressFormat.JPEG,quality.toInt(),it))}}}
  val png=launchFor(CreateDocument("image/png")){u->if(u!=null)job{contentResolver.openOutputStream(u)!!.use{check(b!!.compress(Bitmap.CompressFormat.PNG,100,it))}}}
  if(page in listOf("Файлы","Материалы","PDF")){
@@ -111,13 +113,13 @@ fun readQr(b:Bitmap):String{
   }.onFailure{say("Нет доступа к документу")}}
   hint("Добавьте ссылку на документ с телефона. Удаление ссылки сохранит оригинал.")
   btn("Выбрать файл"){open.launch(arrayOf(if(page=="PDF")"application/pdf" else "*/*"))}
-  data().forEach{i->panel{Text(i.name);line{btn("Открыть"){runCatching{val u=Uri.parse(i.detail);startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(u,contentResolver.getType(u)).addFlags(1))}.onFailure{say("Нужен просмотрщик файла")}};btn("Убрать"){remove(i)}}}}
+  fileActions()
   return
  }
  panel{
   if(code){field("Текст или ссылка",s){s=it};btn("Создать QR"){job{b=qr(s)}}}
-  line{btn("Из галереи"){pick.launch(arrayOf("image/*"))};btn("Камера"){runCatching{camera.launch(null)}.onFailure{say("Нет камеры")}}}
-  hint("Камера даёт миниатюру. Для деталей выберите фото из галереи, до 2048 пикселей по длинной стороне.")
+  line{btn("Из галереи"){pick.launch(arrayOf("image/*"))};btn("Камера"){runCatching{camera.launch(url)}.onFailure{say("Нет камеры")}}}
+  hint("Фото обрабатывается на устройстве, до 2048 пикселей по длинной стороне.")
   b?.let{Image(it.asImageBitmap(),null,Modifier.fillMaxWidth().heightIn(max=300.dp));hint("Качество JPEG · ${quality.toInt()}%");Slider(quality,{quality=it},valueRange=10f..100f)
    line{btn("В JPEG"){jpg.launch("Sq.jpg")};btn("В PNG"){png.launch("Sq.png")}}
   }

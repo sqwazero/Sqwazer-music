@@ -1295,6 +1295,7 @@ playerScreen = FrameLayout(this).apply {
         loadSavedBackgroundImage()
         handler.post(updateProgressTask)
         checkPermissionsAndLoad()
+        Playing.alive=true
         prefs.edit().putBoolean("alive",true).apply()
         acceptStream(intent)
     }
@@ -2772,6 +2773,7 @@ playerScreen = FrameLayout(this).apply {
         mediaSession?.release()
         player?.release()
         player = null
+        Playing.alive=false
         prefs.edit().putBoolean("alive",false).putBoolean("widget_playing",false).apply()
         stopService(Intent(this,Playing::class.java))
         super.onDestroy()
