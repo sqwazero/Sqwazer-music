@@ -10,12 +10,12 @@
 
     <application
         android:theme="@android:style/Theme.Material.NoActionBar"
-        android:label="SQ-Music"
-        android:usesCleartextTraffic="true"
+        android:label="Sq Hub" android:icon="@drawable/hub" android:enableOnBackInvokedCallback="false"
+        android:usesCleartextTraffic="false"
         android:allowBackup="false">
 
         <activity
-            android:name=".MainActivity"
+            android:name=".Hub"
             android:exported="true"
             android:launchMode="singleTop">
 
@@ -25,6 +25,7 @@
             </intent-filter>
 
         </activity>
+        <activity android:name=".MainActivity" android:exported="false" android:launchMode="singleTop" />
         <receiver
             android:name=".MusicWidgetProvider"
             android:exported="true">

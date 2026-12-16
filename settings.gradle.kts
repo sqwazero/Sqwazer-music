@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "SqwazerMusic"
+rootProject.name = "SqHub"
 include(":app")
